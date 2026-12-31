@@ -40,6 +40,18 @@ Notable changes to Encore. The format follows
   `file_picker` already required iOS 14 against a 13.0 target.
 
 ### Fixed
+- Leaving the studio, or the app, during a recording keeps the take and closes
+  the microphone. It used to lose the one and leave the other open.
+- A separation whose worker dies reports it instead of standing still for ever.
+- One malformed project file no longer empties the whole project list, and a
+  failed import no longer leaves the progress bar up.
+- Clearing stems or removing a song says when projects still play them.
+- A project opens on the first tap, once, and shows its audio loading.
+- Clearing a search clears the words as well as the results.
+- Every screen fits a small phone, a phone held sideways, and large text. Small
+  text and selected chips have enough contrast to read.
+- Undo and redo are on the transport on phones, and track controls are big enough
+  for a thumb.
 - **Crash when stopping a recording whose track was deleted mid-take.** The
   take is now given a home — the armed track, else any track, else a new one —
   rather than taking the app down and losing the performance with it.

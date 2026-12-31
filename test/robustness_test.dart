@@ -315,7 +315,8 @@ void main() {
       controller.dispose();
       expect(
         () => controller.edit((p) => p.copyWith(name: 'Zombie')),
-        throwsA(isA<FlutterError>()),
+        // A FlutterError up to Flutter 3.47 and a StateError since.
+        throwsA(isA<Error>()),
       );
       await engine.shutdown();
     });

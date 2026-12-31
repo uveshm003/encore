@@ -57,6 +57,9 @@ dev_dependencies:
   integration_test:
     sdk: flutter
   leak_tracker_flutter_testing: ^3.0.10
+  # Tests only: the seam test/ui puts a stand-in file picker behind. The plugin
+  # above already brings it in.
+  file_picker_platform_interface: ^3.3.0
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

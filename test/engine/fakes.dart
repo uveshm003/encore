@@ -56,8 +56,10 @@ class FakeAudioInput implements AudioInput {
   Future<void> stop() async {
     stopCount++;
     _capturing = false;
-    await _controller?.close();
+    // Let go of before it is closed, so nothing can be delivered in between.
+    final controller = _controller;
     _controller = null;
+    await controller?.close();
   }
 
   /// Delivers one block of captured audio synchronously.

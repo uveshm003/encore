@@ -121,13 +121,23 @@ never bundled (see *Deviations* in the status doc).
 
 ```bash
 flutter analyze
-flutter test                                              # 253 unit/widget tests
+flutter test                                              # 285 unit/widget tests
 flutter test integration_test -d <device> --concurrency=1  # 12 on-device tests
 python3 tool/licence_audit.py --check                     # dependency licences
 ```
 
 `--concurrency=1` matters: the integration tests each install and drive the app,
 and only one instance can own a device at a time.
+
+`test/ui` lays out every screen of the real app at seven screen sizes and three
+text scales, and fails on an overflow, text that is cut, overlapping, too faint or
+under the camera cutout, and controls that are too small or unnamed. It then uses
+the app at random with audio running. To see the screens, or to look harder:
+
+```bash
+UI_SHOTS=/tmp/shots flutter test test/ui               # a PNG of each screen
+MONKEY_RUNS=40 flutter test test/ui/monkey_test.dart   # more random use
+```
 
 The unit suite covers the DSP, the codecs, the engine, the project model and the
 editing commands, and runs the whole vertical slice — import, separate in a real

@@ -23,7 +23,7 @@ see [`docs/licences.md`](docs/licences.md) for why.
 
 ```bash
 flutter analyze                          # must be clean, warnings included
-flutter test --exclude-tags golden       # 252 unit/widget tests
+flutter test --exclude-tags golden       # 284 unit/widget tests
 python3 tool/licence_audit.py --check    # only if you touched pubspec.yaml
 dart format lib test tool                # only files you actually changed
 ```
@@ -51,6 +51,9 @@ branch first. See [`docs/branch-protection.md`](docs/branch-protection.md).
 answer the question a reader will actually have — why this way, what was tried
 first, what breaks if you change it. A comment restating the line below it is
 worse than no comment.
+
+**A new screen, or a new state of one, goes in a sweep in `test/ui`.** Look at it
+with `UI_SHOTS=/tmp/shots flutter test test/ui`.
 
 **Tests are part of the change.** New behaviour needs a test; a bug fix needs a
 test that fails before it. The interesting ones are in
