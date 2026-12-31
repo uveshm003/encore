@@ -86,7 +86,7 @@ class NativeTranscoder implements Transcoder {
       final needsChannels =
           channelCount != null && info.channelCount != channelCount;
       if (needsRate || needsChannels) {
-        return _convertInPlace(
+        return await _convertInPlace(
           destination,
           sampleRate: sampleRate,
           channelCount: channelCount,

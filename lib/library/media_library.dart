@@ -203,6 +203,14 @@ class MediaLibrary extends ChangeNotifier {
         imported.add(await import(path, onProgress: onProgress));
       } on CodecException catch (error) {
         failures[path] = error;
+      } on Object {
+        // A full disk, or a file that vanished part way. One file's trouble must
+        // not leave the import running for ever on screen.
+        failures[path] = CodecException(
+          CodecErrorKind.unknown,
+          'This file could not be copied in. Check there is space available.',
+          path: path,
+        );
       }
     }
     return BatchImportResult(imported: imported, failures: failures);

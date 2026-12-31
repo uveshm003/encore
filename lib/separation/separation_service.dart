@@ -426,6 +426,12 @@ class SeparationService extends ChangeNotifier {
       ));
       return;
     }
+    // Cancelled while the folder was being made, before there was anything to
+    // stop.
+    if (job.isCancelled) {
+      await job._discardPartialOutput();
+      return;
+    }
 
     final port = ReceivePort();
     job._port = port;
@@ -436,6 +442,7 @@ class SeparationService extends ChangeNotifier {
     ));
     notifyListeners();
 
+    var finished = false;
     port.listen((message) async {
       if (message is SeparationProgressMessage) {
         job._emit(SeparationProgress(
@@ -444,7 +451,10 @@ class SeparationService extends ChangeNotifier {
           message: message.stage,
         ));
       } else if (message is SeparationDoneMessage) {
-        final stored = await cache.writeManifest(
+        finished = true;
+        final CachedStems stored;
+        try {
+          stored = await cache.writeManifest(
           sourceKey: sourceKey,
           modelId: model.id,
           stemFileNames: {
@@ -456,7 +466,15 @@ class SeparationService extends ChangeNotifier {
           channelCount: message.channelCount,
           frameCount: message.frameCount,
           title: title,
-        );
+          );
+        } on Object catch (error) {
+          _fail(job, SeparationFailure(
+            'The separated stems could not be saved. Check there is space '
+            'available.',
+            details: '$error',
+          ));
+          return;
+        }
         job._emit(const SeparationProgress(
           state: SeparationState.completed,
           fraction: 1,
@@ -467,6 +485,15 @@ class SeparationService extends ChangeNotifier {
         notifyListeners();
       } else if (message is SeparationErrorMessage) {
         _fail(job, SeparationFailure(message.message, details: message.details));
+      } else if (!finished) {
+        // Not one of ours: the isolate died. An uncaught error arrives as a list
+        // and an exit as null, and with neither handled the progress bar stood
+        // still for ever.
+        _fail(job, SeparationFailure(
+          'Separation stopped unexpectedly. This song may need more memory than '
+          'this device has free.',
+          details: '$message',
+        ));
       }
     });
 
@@ -485,6 +512,7 @@ class SeparationService extends ChangeNotifier {
         onError: port.sendPort,
         onExit: port.sendPort,
       );
+      if (job.isCancelled) job._isolate?.kill(priority: Isolate.immediate);
     } on Object catch (error) {
       _fail(job, SeparationFailure(
         'Could not start separation on this device.',

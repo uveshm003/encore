@@ -134,7 +134,11 @@ class ProjectController extends ChangeNotifier {
   }
 
   /// Saves and releases the audio held for this project.
+  ///
+  /// A recording still running is finished first. Leaving the studio is not a way
+  /// of throwing a performance away, and nothing else would close the microphone.
   Future<void> close({bool save = true}) async {
+    if (_recording) await stopRecording();
     engine.stop();
     if (save && _dirty) await this.save();
     _autoSaveTimer?.cancel();
@@ -287,11 +291,18 @@ class ProjectController extends ChangeNotifier {
         );
 
     final takeNumber = destination.takes.length + 1;
-    final asset = await assets.writeRecording(
-      projectId: current.id,
-      audio: recorded.audio,
-      label: '${destination.name} take $takeNumber',
-    );
+    final AudioAsset asset;
+    try {
+      asset = await assets.writeRecording(
+        projectId: current.id,
+        audio: recorded.audio,
+        label: '${destination.name} take $takeNumber',
+      );
+    } on Object {
+      _error = 'The take could not be saved. Check there is space available.';
+      notifyListeners();
+      return null;
+    }
     final take = Take(
       id: newId(),
       assetId: asset.id,
@@ -388,7 +399,13 @@ class ProjectController extends ChangeNotifier {
     final current = _project;
     final asset = current?.assetById(assetId);
     if (asset == null) return WaveformPeaks.empty;
-    return assets.peaks(asset);
+    try {
+      return await assets.peaks(asset);
+    } on Object {
+      // Its audio is gone, which [missingAssets] already says. There is simply
+      // nothing to draw.
+      return WaveformPeaks.empty;
+    }
   }
 
   AudioBuffer? bufferForAsset(String assetId) => assets.bufferFor(assetId);

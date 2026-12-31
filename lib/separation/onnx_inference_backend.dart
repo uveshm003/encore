@@ -141,7 +141,8 @@ class _OnnxSession implements InferenceSession {
     final tensor = await OrtValue.fromList(flat, [1, channels, frames]);
     try {
       final outputs = await session.run({session.inputNames.first: tensor});
-      return _readStems(outputs, channels: channels, frames: frames);
+      // Awaited: the tensor below must outlive the reading.
+      return await _readStems(outputs, channels: channels, frames: frames);
     } finally {
       await tensor.dispose();
     }

@@ -147,6 +147,16 @@ class RecordAudioInput implements AudioInput {
     return controller.stream;
   }
 
+  /// Lets go of the native recorder. Not usable afterwards.
+  Future<void> dispose() async {
+    await stop();
+    try {
+      await _recorder.dispose();
+    } on Object {
+      // Already gone.
+    }
+  }
+
   @override
   Future<void> stop() async {
     if (!_capturing && _subscription == null) return;

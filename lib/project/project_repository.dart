@@ -107,12 +107,42 @@ class ProjectRepository {
         'This project was made with a newer version of Encore.',
       );
     }
-    final project = Project.fromJson(json);
+    final Project project;
+    try {
+      project = Project.fromJson(json);
+    } on Object catch (error) {
+      // Valid JSON of the wrong shape. Let out as it is, this also took the whole
+      // library list down with it.
+      throw ProjectException(
+        'The project file is damaged and could not be opened.',
+        details: '$error',
+      );
+    }
     return project.copyWith(
       assets: [
         for (final asset in project.assets) _resolveAsset(project.id, asset),
       ],
     );
+  }
+
+  /// How many projects play audio from inside [directory].
+  ///
+  /// Songs and stems are shared rather than copied, so deleting them reaches into
+  /// projects that never mention it.
+  Future<int> countUsing(Directory directory) async {
+    final prefix = '${directory.path}${Platform.pathSeparator}';
+    var count = 0;
+    for (final summary in await list()) {
+      try {
+        final project = await load(summary.id);
+        if (project.assets.any((asset) => asset.path.startsWith(prefix))) {
+          count++;
+        }
+      } on ProjectException {
+        // Gone or damaged since it was listed.
+      }
+    }
+    return count;
   }
 
   /// Every saved project, most recently modified first (LIB-01).

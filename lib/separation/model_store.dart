@@ -44,11 +44,7 @@ class ModelStore {
   Future<ModelInstallation> installationOf(SeparationModel model) async {
     final path = pathFor(model);
     if (path == null) {
-      return ModelInstallation(
-        model: model,
-        isInstalled: true,
-        sizeBytes: 0,
-      );
+      return ModelInstallation(model: model, isInstalled: true, sizeBytes: 0);
     }
     final file = File(path);
     final exists = await file.exists();
@@ -103,8 +99,12 @@ class ModelStore {
   Future<void> remove(SeparationModel model) async {
     final path = pathFor(model);
     if (path == null) return;
-    final file = File(path);
-    if (await file.exists()) await file.delete();
+    try {
+      await File(path).delete();
+    } on PathNotFoundException {
+      // Already gone, which is what was asked for. Checking first is not enough:
+      // a second tap checks before the first has finished deleting.
+    }
   }
 
   /// Bytes used by installed models (NFR-RES-01).

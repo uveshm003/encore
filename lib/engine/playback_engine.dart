@@ -213,11 +213,21 @@ class PlaybackEngine extends ChangeNotifier implements AudioEngine {
     _monitorQueue.clear();
     _inputMeter.reset();
 
-    final stream = await _input.start(
-      sampleRate: config.sampleRate,
-      channelCount: channelCount,
-      deviceId: deviceId,
-    );
+    final Stream<AudioBuffer> stream;
+    try {
+      stream = await _input.start(
+        sampleRate: config.sampleRate,
+        channelCount: channelCount,
+        deviceId: deviceId,
+      );
+    } on Object {
+      // No take, so no count-in: put the playhead back where it was.
+      _renderPosition = _recordStartFrame;
+      _countInFrames = 0;
+      _monitorEnabled = false;
+      _publishTransport();
+      rethrow;
+    }
     _captureSubscription = stream.listen(
       _onCapture,
       onError: (Object error) {
@@ -234,7 +244,9 @@ class PlaybackEngine extends ChangeNotifier implements AudioEngine {
 
   @override
   Future<RecordedTake?> stopRecording() async {
-    if (!_recording) return null;
+    // Blocks without a recording are a microphone that failed part way. What it
+    // heard before that is still the performance.
+    if (!_recording && _captureBlocks.isEmpty) return null;
     _recording = false;
     _playing = false;
     await _stopCapture();
