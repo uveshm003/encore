@@ -55,7 +55,11 @@ void main() {
     await services!.settings.markOnboardingSeen();
 
     await tester.pumpWidget(EncoreApp(services: services!));
-    await tester.pumpAndSettle();
+    // Not pumpAndSettle: the mark on an empty library never stops moving, so it
+    // waits its full ten minutes and then fails.
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
 
     expect(find.text('Encore'), findsOneWidget);
     expect(find.text('Import songs'), findsWidgets);
