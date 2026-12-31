@@ -609,8 +609,7 @@ Future<void> _sweepScene(
             smallByNature: smallByNature,
           );
           if (look.device == phone) {
-            final contrast = await textContrastGuideline.evaluate(tester);
-            if (!contrast.passed) _contrastFaults(contrast).forEach(report);
+            await inspectContrast(tester, report);
           }
           semantics.dispose();
         }
@@ -624,20 +623,123 @@ Future<void> _sweepScene(
   }
 }
 
-/// Flutter's own check for text too faint to read, one line per piece of text.
-Iterable<String> _contrastFaults(Evaluation evaluation) sync* {
-  final text = evaluation.reason ?? '';
-  final each = RegExp(
-    r'label: "([^"]*)".*?Expected contrast ratio of at least ([\d.]+) but '
-    r'found ([\d.]+)',
-    dotAll: true,
-  );
-  final matches = each.allMatches(text).toList();
-  if (matches.isEmpty) yield 'Too faint to read: ${text.split('\n').first}';
-  for (final match in matches) {
-    yield 'Too faint to read: "${match[1]!.split('\n').first}" is '
-        '${match[3]}:1 and needs ${match[2]}:1';
+/// Reports text too faint to read against what is really behind it.
+///
+/// The colour of the text is the one it asks for, and the colour behind it the one
+/// most common just around it. Flutter's own check takes both from the drawn
+/// letters, and thin ones come out fainter on one computer than on the next.
+Future<void> inspectContrast(
+  WidgetTester tester,
+  void Function(String fault) report,
+) async {
+  final boundary =
+      _shotKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  late final int width;
+  final pixels = (await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    width = image.width;
+    final bytes = await image.toByteData();
+    image.dispose();
+    return bytes!;
+  }))!;
+  final screen = Offset.zero & tester.view.physicalSize;
+
+  for (final element in find.byType(RichText).evaluate()) {
+    final paragraph = element.renderObject;
+    if (paragraph is! RenderParagraph || !paragraph.hasSize) continue;
+    final text = paragraph.text.toPlainText();
+    final style = _styleOf(paragraph.text);
+    final colour = style?.color;
+    if (text.trim().isEmpty || _isIcon(paragraph.text) || colour == null) {
+      continue;
+    }
+    // Behind a dialog, or switched off: meant to be faint.
+    if (!(ModalRoute.of(element)?.isCurrent ?? true) || _isOff(element)) {
+      continue;
+    }
+    final opacity = _opacityOf(element);
+    final box = _clipped(element, _globalRect(paragraph)).intersect(screen);
+    if (opacity < 0.05 || box.width < 4 || box.height < 4) continue;
+    // Under a floating button, where it is not being read.
+    final hits = tester.hitTestOnBinding(box.center);
+    if (!hits.path.any((entry) => entry.target == paragraph)) continue;
+
+    final counts = <int, int>{};
+    void sample(double x, double y) {
+      if (!screen.deflate(1).contains(Offset(x, y))) return;
+      final pixel = pixels.getUint32((y.floor() * width + x.floor()) * 4);
+      counts[pixel] = (counts[pixel] ?? 0) + 1;
+    }
+
+    for (var x = box.left; x < box.right; x++) {
+      sample(x, box.top - 1);
+      sample(x, box.bottom + 1);
+    }
+    for (var y = box.top; y < box.bottom; y++) {
+      sample(box.left - 1, y);
+      sample(box.right + 1, y);
+    }
+    if (counts.isEmpty) continue;
+    final rgba = counts.entries.reduce((a, b) => b.value > a.value ? b : a).key;
+    final behind = Color((rgba >> 8) | 0xFF000000);
+    final drawn = Color.alphaBlend(
+      colour.withValues(alpha: colour.a * opacity),
+      behind,
+    );
+    final light = math.max(drawn.computeLuminance(), behind.computeLuminance());
+    final dark = math.min(drawn.computeLuminance(), behind.computeLuminance());
+    final ratio = (light + 0.05) / (dark + 0.05);
+    final size = style!.fontSize ?? 14;
+    final heavy = (style.fontWeight ?? FontWeight.normal).value >= 700;
+    // The accessibility guidelines' own figures for large text and for the rest.
+    final needed = size >= 24 || (size >= 18.66 && heavy) ? 3.0 : 4.5;
+    if (ratio < needed - 0.05) {
+      report(
+        'Too faint to read: "${text.split('\n').first}" is '
+        '${ratio.toStringAsFixed(2)}:1 and needs $needed:1 '
+        '[${_sourceOf(element)}]',
+      );
+    }
   }
+}
+
+TextStyle? _styleOf(InlineSpan span) {
+  TextStyle? found;
+  span.visitChildren((child) {
+    if (child is TextSpan && (child.text ?? '').trim().isNotEmpty) {
+      found = child.style ?? span.style;
+      return false;
+    }
+    return true;
+  });
+  final base = span.style;
+  return base == null ? found : base.merge(found);
+}
+
+double _opacityOf(Element element) {
+  var opacity = 1.0;
+  element.visitAncestorElements((ancestor) {
+    final widget = ancestor.widget;
+    if (widget is Opacity) opacity *= widget.opacity;
+    if (widget is FadeTransition) opacity *= widget.opacity.value;
+    return true;
+  });
+  return opacity;
+}
+
+/// Inside a control that is switched off.
+bool _isOff(Element element) {
+  var off = false;
+  element.visitAncestorElements((ancestor) {
+    final widget = ancestor.widget;
+    off =
+        (widget is ButtonStyleButton && !widget.enabled) ||
+        (widget is ListTile && !widget.enabled) ||
+        (widget is RawChip && !widget.isEnabled) ||
+        (widget is Semantics && widget.properties.enabled == false);
+    return !off;
+  });
+  return off;
 }
 
 Future<void> _shoot(WidgetTester tester, String scene, Look look) async {
