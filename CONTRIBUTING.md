@@ -23,7 +23,7 @@ see [`docs/licences.md`](docs/licences.md) for why.
 
 ```bash
 flutter analyze --no-fatal-infos         # no errors or warnings
-flutter test --exclude-tags golden       # 284 unit/widget tests
+flutter test --exclude-tags golden       # 289 unit/widget tests
 python3 tool/licence_audit.py --check    # only if you touched pubspec.yaml
 dart format lib test tool                # only files you actually changed
 ```

@@ -7,6 +7,8 @@ Notable changes to Encore. The format follows
 ## [Unreleased]
 
 ### Added
+- Zoom on a phone: two keys above the track names, or a pinch on the lanes. The
+  playhead, or the point between the fingers, stays where it is.
 - Neural separation path (SEP-02): ONNX Runtime ships as `OnnxInferenceBackend`,
   and `NeuralSeparator` runs a model over a whole track with crossfaded
   overlap-add, rate conversion, progress and cancellation. **No model weights
@@ -40,6 +42,7 @@ Notable changes to Encore. The format follows
   `file_picker` already required iOS 14 against a 13.0 target.
 
 ### Fixed
+- Putting a finger on a lane to scroll it no longer moves the playhead.
 - Leaving the studio, or the app, during a recording keeps the take and closes
   the microphone. It used to lose the one and leave the other open.
 - A separation whose worker dies reports it instead of standing still for ever.

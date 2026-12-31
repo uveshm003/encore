@@ -121,7 +121,7 @@ never bundled (see *Deviations* in the status doc).
 
 ```bash
 flutter analyze --no-fatal-infos
-flutter test                                              # 285 unit/widget tests
+flutter test                                              # 290 unit/widget tests
 flutter test integration_test -d <device> --concurrency=1  # 12 on-device tests
 python3 tool/licence_audit.py --check                     # dependency licences
 ```

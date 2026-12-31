@@ -114,6 +114,8 @@ class _StudioScreenState extends State<StudioScreen>
                           }),
                           onTrackMenu: _handleTrackMenu,
                           onAddTrack: _addTrack,
+                          onZoomChanged: (value) =>
+                              setState(() => _zoom = value),
                         ),
                       ),
                     ),

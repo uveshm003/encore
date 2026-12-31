@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/audio_buffer.dart';
@@ -12,6 +13,7 @@ import '../../project/models/track.dart';
 import '../../project/project_controller.dart';
 import '../theme.dart';
 import 'track_header.dart';
+import 'transport_bar.dart';
 import 'waveform_view.dart';
 
 /// The arranged view of a project: tracks side by side on one time axis
@@ -31,6 +33,7 @@ class TimelineView extends StatefulWidget {
     required this.onClipSelected,
     required this.onTrackMenu,
     this.onAddTrack,
+    this.onZoomChanged,
     this.trackHeight,
     this.headerWidth = 212,
     super.key,
@@ -41,6 +44,9 @@ class TimelineView extends StatefulWidget {
 
   /// Zoom: how many audio frames one horizontal pixel covers.
   final double framesPerPixel;
+
+  /// Called by the zoom keys and by a pinch. Without it the view is fixed.
+  final ValueChanged<double>? onZoomChanged;
   final String? selectedTrackId;
   final String? selectedClipId;
   final ValueChanged<String> onTrackSelected;
@@ -91,6 +97,95 @@ class _TimelineViewState extends State<TimelineView> {
     super.dispose();
   }
 
+  // ------------------------------------------------------------------- zoom
+
+  /// Fingers on the lanes, by pointer, in global coordinates.
+  final Map<int, Offset> _fingers = {};
+
+  /// Two fingers have been down since the lanes were last let go of. Until they
+  /// all lift, nothing under them is tapped, dragged or scrolled.
+  bool _pinching = false;
+  double _pinchSpread = 0;
+  double _pinchZoom = 0;
+
+  /// Where on the lanes the zoom is happening, while a pinch says so.
+  double? _pinchCentre;
+
+  final _lanesKey = GlobalKey();
+
+  static double _spread(Iterable<Offset> fingers) =>
+      (fingers.first.dx - fingers.elementAt(1).dx).abs();
+
+  void _fingerDown(PointerDownEvent event) {
+    if (event.kind != PointerDeviceKind.touch) return;
+    _fingers[event.pointer] = event.position;
+    if (_fingers.length != 2 || widget.onZoomChanged == null) return;
+    // Side by side is what counts, since time is the only axis that zooms. Kept
+    // off zero, or two fingers one above the other would divide by it.
+    _pinchSpread = math.max(24, _spread(_fingers.values));
+    _pinchZoom = widget.framesPerPixel;
+    setState(() => _pinching = true);
+  }
+
+  void _fingerMove(PointerMoveEvent event) {
+    if (!_fingers.containsKey(event.pointer)) return;
+    _fingers[event.pointer] = event.position;
+    if (!_pinching || _fingers.length != 2) return;
+    final box = _lanesKey.currentContext?.findRenderObject();
+    if (box is! RenderBox) return;
+    final middle = (_fingers.values.first + _fingers.values.last) / 2;
+    _pinchCentre = box.globalToLocal(middle).dx;
+    final spread = math.max(24.0, _spread(_fingers.values));
+    _zoomTo(_pinchZoom * _pinchSpread / spread);
+  }
+
+  void _fingerUp(PointerEvent event) {
+    if (_fingers.remove(event.pointer) == null) return;
+    if (_fingers.isEmpty && _pinching) {
+      _pinchCentre = null;
+      setState(() => _pinching = false);
+    }
+  }
+
+  void _zoomTo(double framesPerPixel) {
+    final next = framesPerPixel.clamp(
+      TransportBar.minZoom,
+      TransportBar.maxZoom,
+    );
+    if (next != widget.framesPerPixel) widget.onZoomChanged?.call(next);
+  }
+
+  /// Keeps one moment of the song where it is while everything around it grows or
+  /// shrinks: the one between the fingers, else the playhead when it is in view,
+  /// else the middle. Without this a zoom jumps to some other part of the song.
+  @override
+  void didUpdateWidget(TimelineView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final before = oldWidget.framesPerPixel;
+    final after = widget.framesPerPixel;
+    if (before == after || !_horizontal.hasClients) return;
+    final position = _horizontal.position;
+    if (!position.hasViewportDimension) return;
+    final viewport = position.viewportDimension;
+    final playhead =
+        widget.controller.engine.transport.value.positionFrames / before -
+        position.pixels;
+    final still =
+        _pinchCentre ??
+        (playhead >= 0 && playhead <= viewport ? playhead : viewport / 2);
+    final frame = (position.pixels + still) * before;
+    final furthest = math.max(0.0, _contentWidth(viewport) - viewport);
+    // Before layout, so the first frame at the new zoom is already in place.
+    position.correctPixels((frame / after - still).clamp(0.0, furthest));
+  }
+
+  /// Always leaves a little empty room past the end so a clip can be dragged
+  /// later than the current end of the song.
+  double _contentWidth(double viewport) => math.max(
+    viewport,
+    _xFor(widget.project.durationFrames) + viewport * 0.25,
+  );
+
   int _frameAt(double dx) => math.max(0, (dx * widget.framesPerPixel).round());
 
   double _xFor(int frame) => frame / widget.framesPerPixel;
@@ -120,16 +215,16 @@ class _TimelineViewState extends State<TimelineView> {
           200.0,
           constraints.maxWidth - widget.headerWidth,
         );
-        // Always leave a little empty room past the end so a clip can be
-        // dragged later than the current end of the song.
-        final contentWidth = math.max(
-          viewportWidth,
-          _xFor(project.durationFrames) + viewportWidth * 0.25,
-        );
+        final contentWidth = _contentWidth(viewportWidth);
+        // The transport has a slider for this when there is room for one.
+        final zoomKeys =
+            widget.onZoomChanged != null &&
+            !TransportBar.hasZoomAt(constraints.maxWidth);
 
         return ColoredBox(
           color: Palette.well,
           child: SingleChildScrollView(
+            physics: _pinching ? const NeverScrollableScrollPhysics() : null,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -137,7 +232,7 @@ class _TimelineViewState extends State<TimelineView> {
                   width: widget.headerWidth,
                   child: Column(
                     children: [
-                      _headerCorner(context),
+                      _headerCorner(context, zoomKeys: zoomKeys),
                       for (final track in project.tracks)
                         TrackHeader(
                           project: project,
@@ -170,29 +265,39 @@ class _TimelineViewState extends State<TimelineView> {
                   ),
                 ),
                 Expanded(
-                  child: Scrollbar(
-                    controller: _horizontal,
-                    child: SingleChildScrollView(
+                  child: Listener(
+                    key: _lanesKey,
+                    onPointerDown: _fingerDown,
+                    onPointerMove: _fingerMove,
+                    onPointerUp: _fingerUp,
+                    onPointerCancel: _fingerUp,
+                    child: Scrollbar(
                       controller: _horizontal,
-                      scrollDirection: Axis.horizontal,
-                      child: SizedBox(
-                        width: contentWidth,
-                        child: Stack(
-                          children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _ruler(context),
-                                _loopLane(context),
-                                for (final track in project.tracks)
-                                  _lane(context, track),
-                                if (widget.onAddTrack != null)
-                                  const SizedBox(height: _addRowHeight),
-                              ],
-                            ),
-                            _loopHighlight(project),
-                            _playhead(engine),
-                          ],
+                      child: SingleChildScrollView(
+                        controller: _horizontal,
+                        physics: _pinching
+                            ? const NeverScrollableScrollPhysics()
+                            : null,
+                        scrollDirection: Axis.horizontal,
+                        child: SizedBox(
+                          width: contentWidth,
+                          child: Stack(
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _ruler(context),
+                                  _loopLane(context),
+                                  for (final track in project.tracks)
+                                    _lane(context, track),
+                                  if (widget.onAddTrack != null)
+                                    const SizedBox(height: _addRowHeight),
+                                ],
+                              ),
+                              _loopHighlight(project),
+                              _playhead(engine),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -207,19 +312,49 @@ class _TimelineViewState extends State<TimelineView> {
   }
 
   /// The block above the track headers, level with the ruler.
-  Widget _headerCorner(BuildContext context) {
+  Widget _headerCorner(BuildContext context, {required bool zoomKeys}) {
     return Container(
       height: _rulerHeight + _loopLaneHeight,
-      padding: const EdgeInsets.symmetric(horizontal: Space.md),
+      padding: const EdgeInsets.only(left: Space.md, right: Space.xs),
       alignment: Alignment.centerLeft,
       decoration: const BoxDecoration(
         color: Palette.panel,
         border: Border(bottom: BorderSide(color: Palette.line)),
       ),
-      child: Text(
-        '${widget.project.tracks.length} '
-        '${widget.project.tracks.length == 1 ? 'TRACK' : 'TRACKS'}',
-        style: EncoreType.panelLabel.copyWith(fontSize: 9.5),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${widget.project.tracks.length} '
+              '${widget.project.tracks.length == 1 ? 'TRACK' : 'TRACKS'}',
+              style: EncoreType.panelLabel.copyWith(fontSize: 9.5),
+            ),
+          ),
+          if (zoomKeys) ...[
+            _zoomKey('Zoom out', Icons.zoom_out_rounded, 2),
+            _zoomKey('Zoom in', Icons.zoom_in_rounded, 0.5),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _zoomKey(String tooltip, IconData icon, double factor) {
+    final zoom = widget.framesPerPixel;
+    final atEnd = factor > 1
+        ? zoom >= TransportBar.maxZoom
+        : zoom <= TransportBar.minZoom;
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: atEnd ? null : () => _zoomTo(zoom * factor),
+      icon: Icon(icon, size: 19),
+      style: IconButton.styleFrom(
+        foregroundColor: Palette.textSecondary,
+        disabledForegroundColor: Palette.textDisabled,
+        minimumSize: const Size(40, 40),
+        fixedSize: const Size(40, 40),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
     );
   }
@@ -275,8 +410,10 @@ class _TimelineViewState extends State<TimelineView> {
         excludeFromSemantics: true,
         onTapDown: (details) =>
             widget.controller.seek(_frameAt(details.localPosition.dx)),
-        onHorizontalDragUpdate: (details) =>
-            widget.controller.seek(_frameAt(details.localPosition.dx)),
+        onHorizontalDragUpdate: (details) {
+          if (_pinching) return;
+          widget.controller.seek(_frameAt(details.localPosition.dx));
+        },
         child: Container(
           height: _rulerHeight,
           decoration: const BoxDecoration(
@@ -310,7 +447,7 @@ class _TimelineViewState extends State<TimelineView> {
         },
         onHorizontalDragUpdate: (details) {
           final anchor = _loopAnchorFrame;
-          if (anchor == null) return;
+          if (anchor == null || _pinching) return;
           widget.controller.setLoopRegion(
             anchor,
             _frameAt(details.localPosition.dx),
@@ -402,7 +539,10 @@ class _TimelineViewState extends State<TimelineView> {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       excludeFromSemantics: true,
-      onTapDown: (details) {
+      // On the way up: a finger put down to scroll is not asking to move the
+      // playhead, and on the way down it did.
+      onTapUp: (details) {
+        if (_pinching) return;
         widget.onTrackSelected(track.id);
         widget.controller.seek(_frameAt(details.localPosition.dx));
       },
@@ -484,6 +624,7 @@ class _TimelineViewState extends State<TimelineView> {
             },
             onHorizontalDragStart: (_) => _dragFrames = 0,
             onHorizontalDragUpdate: (details) {
+              if (_pinching) return;
               _dragFrames += details.delta.dx * widget.framesPerPixel;
               final whole = _dragFrames.round();
               if (whole == 0) return;

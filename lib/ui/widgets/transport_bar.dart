@@ -38,7 +38,12 @@ class TransportBar extends StatelessWidget {
   final ValueChanged<double> onZoomChanged;
 
   static const double minZoom = 64;
-  static const double maxZoom = 8192;
+
+  /// Two minutes or so across the lanes of a phone, most of a song.
+  static const double maxZoom = 32768;
+
+  /// Whether a bar this wide, edge to edge, has room for the zoom slider.
+  static bool hasZoomAt(double width) => width - 2 * Space.md >= 1000;
 
   @override
   Widget build(BuildContext context) {
@@ -65,7 +70,7 @@ class TransportBar extends StatelessWidget {
             // Transport, timecode and export are never dropped.
             final width = constraints.maxWidth;
             final showMeters = width >= 820;
-            final showZoom = width >= 1000;
+            final showZoom = hasZoomAt(width + 2 * Space.md);
             final showHistory = width >= 700;
             // Below this the controls cannot sit on one line at any sensible
             // size, so the bar becomes two rows rather than being truncated.
