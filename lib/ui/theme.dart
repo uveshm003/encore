@@ -333,7 +333,7 @@ class EncoreTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: Palette.inset,
-        hintStyle: type.bodyMedium?.copyWith(color: Palette.textTertiary),
+        hintStyle: type.bodyMedium?.copyWith(color: Palette.textSecondary),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: Space.lg,
           vertical: Space.md,

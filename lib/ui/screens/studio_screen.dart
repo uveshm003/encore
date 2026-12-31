@@ -423,9 +423,17 @@ class _StudioScreenState extends State<StudioScreen>
 
                 return Row(
                   children: [
-                    const Padding(
-                      padding: EdgeInsets.only(right: Space.md, left: Space.xs),
-                      child: Text('CLIP', style: EncoreType.panelLabel),
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        right: Space.md,
+                        left: Space.xs,
+                      ),
+                      child: Text(
+                        'CLIP',
+                        style: EncoreType.panelLabel.copyWith(
+                          color: Palette.textSecondary,
+                        ),
+                      ),
                     ),
                     Expanded(
                       child: SingleChildScrollView(
@@ -574,6 +582,7 @@ class _StudioScreenState extends State<StudioScreen>
               padding: EdgeInsets.zero,
               child: ListTile(
                 selected: take.id == track.activeTakeId,
+                selectedColor: Palette.emberBright,
                 selectedTileColor: Palette.ember.withValues(alpha: 0.08),
                 leading: Icon(
                   take.id == track.activeTakeId
