@@ -215,9 +215,10 @@ The requirement left five questions open (§9.4). Answered here as:
 - **Release signing.** Android reads a keystore from `android/key.properties`
   (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) when that file
   exists and falls back to the debug keys when it does not, so a fresh
-  checkout still builds `--release` without one. Copy
-  `android/key.properties.example` and fill it in on the release machine only;
-  it and the keystore are gitignored.
+  checkout still builds `--release` without one. Run
+  `tool/create_release_key.sh` once, on the release machine only, to make both the
+  key and that file. Neither is committed. Keep a copy of the keystore and its
+  password somewhere else: without both, the app can never be updated again.
 - **Ship an App Bundle, not an APK.** ONNX Runtime is about 56 MB across the
   four ABIs, which makes a universal APK ~112 MB. `flutter build appbundle`
   gives each device only its own ABI.

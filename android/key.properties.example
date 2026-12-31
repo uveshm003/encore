@@ -2,7 +2,8 @@
 # That file is gitignored: it holds the passwords to your signing key, and a
 # leaked upload key cannot be rotated without Google's help.
 #
-# Generate a keystore with:
+# tool/create_release_key.sh makes the keystore and this file for you. To do it by
+# hand instead:
 #   keytool -genkey -v -keystore ~/encore-upload.jks \
 #     -keyalg RSA -keysize 2048 -validity 10000 -alias upload
 #
