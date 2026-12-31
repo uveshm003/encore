@@ -280,6 +280,18 @@ Future<void> loadRealFonts({
   }
 }
 
+/// The bounds of the line of things [element] scrolls sideways in, if it does.
+/// Not a page of a pager that itself scrolls down: nothing there is out of reach.
+Rect? _sidewaysRow(Element element) {
+  final scrollable = Scrollable.maybeOf(element);
+  if (scrollable == null ||
+      axisDirectionToAxis(scrollable.axisDirection) != Axis.horizontal) {
+    return null;
+  }
+  final box = scrollable.context.findRenderObject();
+  return box is RenderBox && box.hasSize ? _globalRect(box) : null;
+}
+
 /// Looks over whatever is on screen now.
 void inspect(WidgetTester tester, void Function(String fault) report) {
   final screen = Offset.zero & tester.view.physicalSize;
@@ -323,6 +335,11 @@ void inspect(WidgetTester tester, void Function(String fault) report) {
     final visible = _clipped(element, rect).intersect(screen);
     if (visible.width > 1 && visible.height > 1 && !_isFaded(element)) {
       texts.add((element, visible, name));
+    }
+    final row = _sidewaysRow(element);
+    if (row != null &&
+        (rect.top < row.top - 1 || rect.bottom > row.bottom + 1)) {
+      report('Text cut off by its row: $name');
     }
     if (!_scrollsSideways(element)) {
       if (rect.left < screen.left - 1 || rect.right > screen.right + 1) {
