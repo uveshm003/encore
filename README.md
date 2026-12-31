@@ -206,12 +206,10 @@ The requirement left five questions open (§9.4). Answered here as:
 
 ## Releasing
 
-- **Bundle identifiers.** All three platforms use the placeholder
-  `studio.encore.app` (`android/app/build.gradle.kts`,
-  `macos/Runner/Configs/AppInfo.xcconfig`,
-  `ios/Runner.xcodeproj/project.pbxproj`). Replace it with a reverse-DNS name
-  you own before a store release — it is one string, in three places, and
-  nothing else refers to it.
+- **Bundle identifier.** `io.github.uveshm003.encore` on every platform. It cannot
+  be changed after the first store release. A fork that ships its own build needs
+  a name of its own, in `android/app/build.gradle.kts`,
+  `macos/Runner/Configs/AppInfo.xcconfig` and the two `project.pbxproj` files.
 - **Release signing.** Android reads a keystore from `android/key.properties`
   (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) when that file
   exists and falls back to the debug keys when it does not, so a fresh

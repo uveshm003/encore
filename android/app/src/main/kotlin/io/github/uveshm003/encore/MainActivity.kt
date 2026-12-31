@@ -1,4 +1,4 @@
-package studio.encore.app
+package io.github.uveshm003.encore
 
 import android.content.Intent
 import android.net.Uri

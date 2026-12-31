@@ -15,7 +15,7 @@ val keystoreProperties = Properties().apply {
 val hasReleaseKeystore = keystoreProperties.getProperty("storeFile") != null
 
 android {
-    namespace = "studio.encore.app"
+    namespace = "io.github.uveshm003.encore"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -25,8 +25,8 @@ android {
     }
 
     defaultConfig {
-        // Change this to your own reverse-DNS identifier before publishing.
-        applicationId = "studio.encore.app"
+        // Permanent once the app is in a store.
+        applicationId = "io.github.uveshm003.encore"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

@@ -8,7 +8,7 @@
 PRODUCT_NAME = Encore
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = studio.encore.app
+PRODUCT_BUNDLE_IDENTIFIER = io.github.uveshm003.encore
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Encore — an offline vocal studio. Everything stays on this device.
