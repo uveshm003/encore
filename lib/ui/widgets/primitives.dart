@@ -11,7 +11,11 @@ import '../theme.dart';
 /// obvious tell: decoration with no job, applied everywhere because it was
 /// available. A panel of equipment is evenly lit or it is not lit at all.
 class AppGround extends StatelessWidget {
-  const AppGround({required this.child, this.colour = Palette.surface, super.key});
+  const AppGround({
+    required this.child,
+    this.colour = Palette.surface,
+    super.key,
+  });
 
   final Widget child;
   final Color colour;
@@ -178,8 +182,9 @@ class SectionHeader extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(title.toUpperCase(), style: EncoreType.panelLabel),
-              const Spacer(),
+              Expanded(
+                child: Text(title.toUpperCase(), style: EncoreType.panelLabel),
+              ),
               if (trailing != null)
                 trailing!
               else if (count != null)
@@ -235,12 +240,16 @@ class MetaChip extends StatelessWidget {
           Icon(icon, size: 11, color: tint),
           const SizedBox(width: 4),
         ],
-        Text(
-          label.toUpperCase(),
-          style: EncoreType.numeric.copyWith(
-            color: identifies ? Palette.base : tint,
-            fontSize: 10,
-            letterSpacing: 0.8,
+        Flexible(
+          child: Text(
+            label.toUpperCase(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: EncoreType.numeric.copyWith(
+              color: identifies ? Palette.base : tint,
+              fontSize: 10,
+              letterSpacing: 0.8,
+            ),
           ),
         ),
       ],

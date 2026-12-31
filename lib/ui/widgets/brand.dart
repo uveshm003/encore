@@ -187,12 +187,14 @@ class OfflineBadge extends StatelessWidget {
         children: [
           const Icon(Icons.lock_outline_rounded, size: 12, color: Palette.aqua),
           const SizedBox(width: Space.xs),
-          Text(
-            label,
-            style: EncoreType.textTheme.labelSmall?.copyWith(
-              color: Palette.aqua,
-              fontSize: 10.5,
-              letterSpacing: 0.3,
+          Flexible(
+            child: Text(
+              label,
+              style: EncoreType.textTheme.labelSmall?.copyWith(
+                color: Palette.aquaBright,
+                fontSize: 10.5,
+                letterSpacing: 0.3,
+              ),
             ),
           ),
         ],

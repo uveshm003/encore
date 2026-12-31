@@ -40,6 +40,10 @@ class _SeparationScreenState extends State<SeparationScreen> {
   late bool _fourStem;
   bool _initialised = false;
 
+  /// Between the tap and the job: the disk is being checked, and a second tap
+  /// then started a second separation of the same song.
+  bool _starting = false;
+
   SeparationJob? _job;
   StreamSubscription<SeparationProgress>? _subscription;
   SeparationProgress? _progress;
@@ -107,6 +111,7 @@ class _SeparationScreenState extends State<SeparationScreen> {
     final proceed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(
           check.isBlocking ? 'Not enough space' : 'Storage is nearly full',
         ),
@@ -139,6 +144,16 @@ class _SeparationScreenState extends State<SeparationScreen> {
   }
 
   Future<void> _start() async {
+    if (_starting) return;
+    setState(() => _starting = true);
+    try {
+      await _run();
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  Future<void> _run() async {
     if (!await _confirmStorage()) return;
     if (!mounted) return;
 
@@ -151,17 +166,25 @@ class _SeparationScreenState extends State<SeparationScreen> {
       );
     });
 
-    await _services.settings.setSeparationModel(_model);
-    await _services.settings.setFourStemSeparation(_fourStem);
+    // Held on to: each of these is a wait, and the screen can be left during any
+    // of them.
+    final services = _services;
+    await services.settings.setSeparationModel(_model);
+    await services.settings.setFourStemSeparation(_fourStem);
+    if (!mounted) return;
 
-    final job = await _services.separation.separate(
-      sourceWavPath: _services.library.audioPathFor(widget.item),
+    final job = await services.separation.separate(
+      sourceWavPath: services.library.audioPathFor(widget.item),
       sourceKey: widget.item.sourceKey,
       model: _model,
       stems: _stems,
       title: widget.item.title,
     );
-    if (!mounted) return;
+    if (!mounted) {
+      // Left before there was anything on screen to cancel it with.
+      job.cancel();
+      return;
+    }
     setState(() => _job = job);
 
     _subscription = job.updates.listen((progress) {
@@ -263,7 +286,7 @@ class _SeparationScreenState extends State<SeparationScreen> {
                     ],
                     const SizedBox(height: Space.xxl),
                     FilledButton.icon(
-                      onPressed: _canStart ? _start : null,
+                      onPressed: _canStart && !_starting ? _start : null,
                       icon: Icon(
                         _cached != null
                             ? Icons.bolt_rounded
@@ -314,13 +337,14 @@ class _SeparationScreenState extends State<SeparationScreen> {
                 style: theme.textTheme.titleMedium,
               ),
               const SizedBox(height: 4),
-              Row(
+              Wrap(
+                spacing: Space.xs,
+                runSpacing: Space.xs,
                 children: [
                   MetaChip(
                     label: formatDuration(widget.item.duration),
                     icon: Icons.schedule_rounded,
                   ),
-                  const SizedBox(width: Space.xs),
                   MetaChip(label: widget.item.sourceFormat.displayName),
                 ],
               ),
@@ -415,9 +439,7 @@ class _SeparationScreenState extends State<SeparationScreen> {
       dense: true,
       title: model.name,
       badge: model.requiresInstall ? 'Model file' : null,
-      body: unavailable
-          ? availability.reason ?? 'Unavailable'
-          : model.summary,
+      body: unavailable ? availability.reason ?? 'Unavailable' : model.summary,
       onSelected: () => _selectModel(model.id),
     );
   }
@@ -562,12 +584,12 @@ class _OptionCard extends StatelessWidget {
                                 style: theme.textTheme.titleSmall,
                               ),
                             ),
-                            if (badge != null) ...[
-                              const SizedBox(width: Space.sm),
-                              MetaChip(label: badge!),
-                            ],
                           ],
                         ),
+                        if (badge != null) ...[
+                          const SizedBox(height: 3),
+                          MetaChip(label: badge!),
+                        ],
                         const SizedBox(height: 3),
                         Text(body, style: theme.textTheme.bodySmall),
                       ],

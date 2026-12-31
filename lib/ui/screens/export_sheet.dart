@@ -29,6 +29,7 @@ class _ExportSheetState extends State<ExportSheet> {
   bool _stems = false;
   bool _running = false;
   bool _cancelled = false;
+  bool _copied = false;
   double _progress = 0;
   String? _failure;
   List<ExportResult> _results = const [];
@@ -50,6 +51,13 @@ class _ExportSheetState extends State<ExportSheet> {
     }
   }
 
+  @override
+  void dispose() {
+    // Swiped away part way through: stop, rather than keep rendering for nobody.
+    _cancelled = true;
+    super.dispose();
+  }
+
   AppServices get _services => ServicesScope.of(context);
 
   /// Warns before an export that will not fit in [folder] (NFR-RES-02).
@@ -65,7 +73,8 @@ class _ExportSheetState extends State<ExportSheet> {
         : 1;
     if (fileCount == 0) return true;
 
-    final required = StorageGuard.exportEstimate(
+    final required =
+        StorageGuard.exportEstimate(
           frameCount: project.durationFrames,
           channelCount: 2,
           bytesPerSample: switch (_settings.bitDepth) {
@@ -86,6 +95,7 @@ class _ExportSheetState extends State<ExportSheet> {
     final proceed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(
           check.isBlocking ? 'Not enough space' : 'Storage is nearly full',
         ),
@@ -120,12 +130,20 @@ class _ExportSheetState extends State<ExportSheet> {
     // A folder is asked for rather than a file name because the render is
     // streamed to disk: the save-file dialog wants the finished bytes up
     // front, which would mean holding the whole mix in memory first.
-    final folder = await FilePicker.getDirectoryPath(
-      dialogTitle: _stems
-          ? 'Choose a folder for the tracks'
-          : 'Choose where to save the mix',
-    );
-    if (folder == null) return;
+    final String? folder;
+    try {
+      folder = await FilePicker.getDirectoryPath(
+        dialogTitle: _stems
+            ? 'Choose a folder for the tracks'
+            : 'Choose where to save the mix',
+      );
+    } on Object {
+      if (mounted) {
+        setState(() => _failure = 'The folder picker could not be opened.');
+      }
+      return;
+    }
+    if (folder == null || !mounted) return;
 
     final destination = _stems
         ? folder
@@ -142,10 +160,11 @@ class _ExportSheetState extends State<ExportSheet> {
       _failure = null;
       _results = const [];
     });
-    await _services.settings.setExportSettings(_settings);
+    final services = _services;
+    await services.settings.setExportSettings(_settings);
 
     try {
-      final buffers = _services.assets.buffers;
+      final buffers = services.assets.buffers;
       if (_stems) {
         final results = await exporter.exportStems(
           project: widget.project,
@@ -193,7 +212,9 @@ class _ExportSheetState extends State<ExportSheet> {
     final formats = _services.exporter.availableFormats();
 
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -579,13 +600,14 @@ class _ExportSheetState extends State<ExportSheet> {
             TextButton.icon(
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: folder));
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Folder path copied')),
-                );
+                // Said on the button: a snack bar would come up behind this sheet.
+                if (mounted) setState(() => _copied = true);
               },
-              icon: const Icon(Icons.copy_rounded, size: 15),
-              label: const Text('Copy path'),
+              icon: Icon(
+                _copied ? Icons.check_rounded : Icons.copy_rounded,
+                size: 15,
+              ),
+              label: Text(_copied ? 'Copied' : 'Copy path'),
             ),
           ],
         ),

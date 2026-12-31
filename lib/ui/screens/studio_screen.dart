@@ -25,7 +25,8 @@ class StudioScreen extends StatefulWidget {
   State<StudioScreen> createState() => _StudioScreenState();
 }
 
-class _StudioScreenState extends State<StudioScreen> {
+class _StudioScreenState extends State<StudioScreen>
+    with WidgetsBindingObserver {
   double _zoom = 1024;
   String? _selectedTrackId;
   String? _selectedClipId;
@@ -35,6 +36,34 @@ class _StudioScreenState extends State<StudioScreen> {
   AppServices get _services => ServicesScope.of(context);
 
   ProjectController get _controller => _services.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// A phone call or a switch to another app. The system takes the microphone
+  /// away from an app nobody can see, and may end it without another word, so what
+  /// has been recorded and changed is put on disk now.
+  ///
+  /// `paused` only happens on a phone. A desktop window behind another one goes on
+  /// recording.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.paused || !mounted) return;
+    if (_controller.isRecording) {
+      _toggleRecording();
+    } else if (_controller.isDirty) {
+      _controller.save();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -48,44 +77,57 @@ class _StudioScreenState extends State<StudioScreen> {
           return _loadingScaffold();
         }
 
-        return CallbackShortcuts(
-          bindings: _shortcuts(project),
-          child: Focus(
-            autofocus: true,
-            child: Scaffold(
-              backgroundColor: Palette.well,
-              appBar: _appBar(project),
-              body: Column(
-                children: [
-                  if (_controller.missingAssets.isNotEmpty && !_bannerDismissed)
-                    _missingAssetsBanner(),
-                  Expanded(
-                    child: TimelineView(
+        // The desk is drawn to fixed heights: a lane, a fader, a key. Text on it
+        // grows as far as those have room for and no further. Everything opened
+        // from it, sheets and dialogs, takes the full setting.
+        return MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.3,
+          child: CallbackShortcuts(
+            bindings: _shortcuts(project),
+            child: Focus(
+              autofocus: true,
+              child: Scaffold(
+                backgroundColor: Palette.well,
+                appBar: _appBar(project),
+                body: Column(
+                  children: [
+                    if (_controller.missingAssets.isNotEmpty &&
+                        !_bannerDismissed)
+                      _missingAssetsBanner(),
+                    Expanded(
+                      // The sides only: held sideways, the camera cutout sits over
+                      // the track controls.
+                      child: SafeArea(
+                        top: false,
+                        bottom: false,
+                        child: TimelineView(
+                          controller: _controller,
+                          project: project,
+                          framesPerPixel: _zoom,
+                          selectedTrackId: _selectedTrackId,
+                          selectedClipId: _selectedClipId,
+                          onTrackSelected: (id) =>
+                              setState(() => _selectedTrackId = id),
+                          onClipSelected: (trackId, clipId) => setState(() {
+                            _selectedTrackId = trackId;
+                            _selectedClipId = clipId;
+                          }),
+                          onTrackMenu: _handleTrackMenu,
+                          onAddTrack: _addTrack,
+                        ),
+                      ),
+                    ),
+                    if (_selectedClipId != null) _clipTools(project),
+                    TransportBar(
                       controller: _controller,
                       project: project,
-                      framesPerPixel: _zoom,
-                      selectedTrackId: _selectedTrackId,
-                      selectedClipId: _selectedClipId,
-                      onTrackSelected: (id) =>
-                          setState(() => _selectedTrackId = id),
-                      onClipSelected: (trackId, clipId) => setState(() {
-                        _selectedTrackId = trackId;
-                        _selectedClipId = clipId;
-                      }),
-                      onTrackMenu: _handleTrackMenu,
-                      onAddTrack: _addTrack,
+                      onRecordPressed: _toggleRecording,
+                      onExportPressed: () => _openExport(project),
+                      zoom: _zoom,
+                      onZoomChanged: (value) => setState(() => _zoom = value),
                     ),
-                  ),
-                  if (_selectedClipId != null) _clipTools(project),
-                  TransportBar(
-                    controller: _controller,
-                    project: project,
-                    onRecordPressed: _toggleRecording,
-                    onExportPressed: () => _openExport(project),
-                    zoom: _zoom,
-                    onZoomChanged: (value) => setState(() => _zoom = value),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -118,9 +160,9 @@ class _StudioScreenState extends State<StudioScreen> {
             const SizedBox(height: Space.lg),
             Text(
               loading ? 'Loading audio…' : 'This project could not be opened.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Palette.textSecondary,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: Palette.textSecondary),
             ),
           ],
         ),
@@ -131,6 +173,9 @@ class _StudioScreenState extends State<StudioScreen> {
   // ----------------------------------------------------------------- app bar
 
   PreferredSizeWidget _appBar(Project project) {
+    // On a phone the words go and the symbols stay, or the project's own name is
+    // what gets cut.
+    final roomy = MediaQuery.sizeOf(context).width >= 600;
     return AppBar(
       backgroundColor: Palette.panel,
       shape: const Border(bottom: BorderSide(color: Palette.line)),
@@ -140,56 +185,71 @@ class _StudioScreenState extends State<StudioScreen> {
           Flexible(
             child: Text(
               project.name,
+              maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
           const SizedBox(width: Space.md),
-          _saveIndicator(),
+          _saveIndicator(labelled: roomy),
         ],
       ),
       actions: [
-        TextButton.icon(
-          onPressed: _addTrack,
-          icon: const Icon(Icons.add_rounded, size: 17),
-          label: const Text('Add track'),
-          style: TextButton.styleFrom(
-            foregroundColor: Palette.textSecondary,
-            backgroundColor: Palette.inset,
-            padding: const EdgeInsets.symmetric(horizontal: Space.md),
-            minimumSize: const Size(0, 34),
-            shape: const RoundedRectangleBorder(borderRadius: Radii.allControl),
+        if (!roomy)
+          IconButton(
+            tooltip: 'Add track',
+            onPressed: _addTrack,
+            icon: const Icon(Icons.add_rounded, size: 20),
+          )
+        else
+          TextButton.icon(
+            onPressed: _addTrack,
+            icon: const Icon(Icons.add_rounded, size: 17),
+            label: const Text('Add track'),
+            style: TextButton.styleFrom(
+              foregroundColor: Palette.textSecondary,
+              backgroundColor: Palette.inset,
+              padding: const EdgeInsets.symmetric(horizontal: Space.md),
+              minimumSize: const Size(0, 34),
+              shape: const RoundedRectangleBorder(
+                borderRadius: Radii.allControl,
+              ),
+            ),
           ),
-        ),
-        const SizedBox(width: Space.lg),
+        SizedBox(width: roomy ? Space.lg : Space.sm),
       ],
     );
   }
 
   /// Auto-save is silent, which is right, but a project that has just changed
   /// should still say so somewhere.
-  Widget _saveIndicator() {
+  Widget _saveIndicator({required bool labelled}) {
     final dirty = _controller.isDirty;
     return AnimatedSwitcher(
       duration: Motion.base,
-      child: Row(
+      child: Semantics(
         key: ValueKey(dirty),
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          StatusDot(
-            colour: dirty ? Palette.warn : Palette.play,
-            size: 6,
-            pulse: dirty,
-          ),
-          const SizedBox(width: Space.sm),
-          Text(
-            dirty ? 'Saving…' : 'Saved',
-            style: EncoreType.numeric.copyWith(
-              fontSize: 10.5,
-              color: Palette.textTertiary,
+        label: labelled ? null : (dirty ? 'Saving' : 'Saved'),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StatusDot(
+              colour: dirty ? Palette.warn : Palette.play,
+              size: 6,
+              pulse: dirty,
             ),
-          ),
-        ],
+            if (labelled) ...[
+              const SizedBox(width: Space.sm),
+              Text(
+                dirty ? 'Saving…' : 'Saved',
+                style: EncoreType.numeric.copyWith(
+                  fontSize: 10.5,
+                  color: Palette.textTertiary,
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -205,28 +265,32 @@ class _StudioScreenState extends State<StudioScreen> {
         color: Palette.record.withValues(alpha: 0.12),
         border: const Border(bottom: BorderSide(color: Palette.line)),
       ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.report_gmailerrorred_rounded,
-            size: 18,
-            color: Palette.record,
-          ),
-          const SizedBox(width: Space.md),
-          Expanded(
-            child: Text(
-              '$count audio file${count == 1 ? '' : 's'} could not be found. '
-              'Those tracks will be silent.',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Palette.textPrimary,
+      child: SafeArea(
+        top: false,
+        bottom: false,
+        child: Row(
+          children: [
+            const Icon(
+              Icons.report_gmailerrorred_rounded,
+              size: 18,
+              color: Palette.record,
+            ),
+            const SizedBox(width: Space.md),
+            Expanded(
+              child: Text(
+                '$count audio file${count == 1 ? '' : 's'} could not be found. '
+                'Those tracks will be silent.',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: Palette.textPrimary),
               ),
             ),
-          ),
-          TextButton(
-            onPressed: () => setState(() => _bannerDismissed = true),
-            child: const Text('Dismiss'),
-          ),
-        ],
+            TextButton(
+              onPressed: () => setState(() => _bannerDismissed = true),
+              child: const Text('Dismiss'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -247,127 +311,139 @@ class _StudioScreenState extends State<StudioScreen> {
         color: Palette.overlay,
         border: Border(top: BorderSide(color: Palette.line)),
       ),
-      child: ValueListenableBuilder<TransportState>(
-        valueListenable: _controller.engine.transport,
-        builder: (context, transport, _) {
-          final playhead = transport.positionFrames;
-          final fadeFrames = (project.sampleRate * 0.25).round();
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              // There are more tools than fit a phone. Rather than dropping
-              // any of them, the labels go first and the strip scrolls last.
-              final labelled = constraints.maxWidth >= 760;
-              final tools = <Widget>[
-                _tool(
-                  'Split here',
-                  Icons.content_cut_rounded,
-                  labelled,
-                  () => _controller.edit(
-                    (p) => ProjectEdits.splitClip(
-                      p,
-                      trackId,
-                      clipId,
-                      playhead,
-                      _controller.newId,
+      child: SafeArea(
+        top: false,
+        bottom: false,
+        child: ValueListenableBuilder<TransportState>(
+          valueListenable: _controller.engine.transport,
+          builder: (context, transport, _) {
+            final playhead = transport.positionFrames;
+            final fadeFrames = (project.sampleRate * 0.25).round();
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                // There are more tools than fit a phone. Rather than dropping
+                // any of them, the labels go first and the strip scrolls last.
+                final labelled = constraints.maxWidth >= 760;
+                final tools = <Widget>[
+                  _tool(
+                    'Split here',
+                    Icons.content_cut_rounded,
+                    labelled,
+                    () => _controller.edit(
+                      (p) => ProjectEdits.splitClip(
+                        p,
+                        trackId,
+                        clipId,
+                        playhead,
+                        _controller.newId,
+                      ),
                     ),
                   ),
-                ),
-                _tool(
-                  'Trim start',
-                  Icons.first_page_rounded,
-                  labelled,
-                  () => _controller.edit(
-                    (p) =>
-                        ProjectEdits.trimClipStart(p, trackId, clipId, playhead),
-                  ),
-                ),
-                _tool(
-                  'Trim end',
-                  Icons.last_page_rounded,
-                  labelled,
-                  () => _controller.edit(
-                    (p) =>
-                        ProjectEdits.trimClipEnd(p, trackId, clipId, playhead),
-                  ),
-                ),
-                const _ToolDivider(),
-                _tool(
-                  'Fade in',
-                  Icons.north_east_rounded,
-                  labelled,
-                  () => _controller.edit(
-                    (p) => ProjectEdits.setClipFades(
-                      p,
-                      trackId,
-                      clipId,
-                      fadeInFrames: fadeFrames,
+                  _tool(
+                    'Trim start',
+                    Icons.first_page_rounded,
+                    labelled,
+                    () => _controller.edit(
+                      (p) => ProjectEdits.trimClipStart(
+                        p,
+                        trackId,
+                        clipId,
+                        playhead,
+                      ),
                     ),
                   ),
-                ),
-                _tool(
-                  'Fade out',
-                  Icons.south_east_rounded,
-                  labelled,
-                  () => _controller.edit(
-                    (p) => ProjectEdits.setClipFades(
-                      p,
-                      trackId,
-                      clipId,
-                      fadeOutFrames: fadeFrames,
+                  _tool(
+                    'Trim end',
+                    Icons.last_page_rounded,
+                    labelled,
+                    () => _controller.edit(
+                      (p) => ProjectEdits.trimClipEnd(
+                        p,
+                        trackId,
+                        clipId,
+                        playhead,
+                      ),
                     ),
                   ),
-                ),
-                _tool(
-                  'Remove fades',
-                  Icons.horizontal_rule_rounded,
-                  labelled,
-                  () => _controller.edit(
-                    (p) => ProjectEdits.setClipFades(
-                      p,
-                      trackId,
-                      clipId,
-                      fadeInFrames: 0,
-                      fadeOutFrames: 0,
+                  const _ToolDivider(),
+                  _tool(
+                    'Fade in',
+                    Icons.north_east_rounded,
+                    labelled,
+                    () => _controller.edit(
+                      (p) => ProjectEdits.setClipFades(
+                        p,
+                        trackId,
+                        clipId,
+                        fadeInFrames: fadeFrames,
+                      ),
                     ),
                   ),
-                ),
-                const _ToolDivider(),
-                _tool(
-                  'Delete clip',
-                  Icons.delete_outline_rounded,
-                  labelled,
-                  () {
-                    _controller.edit(
-                      (p) => ProjectEdits.removeClip(p, trackId, clipId),
-                    );
-                    setState(() => _selectedClipId = null);
-                  },
-                  colour: Palette.record,
-                ),
-              ];
+                  _tool(
+                    'Fade out',
+                    Icons.south_east_rounded,
+                    labelled,
+                    () => _controller.edit(
+                      (p) => ProjectEdits.setClipFades(
+                        p,
+                        trackId,
+                        clipId,
+                        fadeOutFrames: fadeFrames,
+                      ),
+                    ),
+                  ),
+                  _tool(
+                    'Remove fades',
+                    Icons.horizontal_rule_rounded,
+                    labelled,
+                    () => _controller.edit(
+                      (p) => ProjectEdits.setClipFades(
+                        p,
+                        trackId,
+                        clipId,
+                        fadeInFrames: 0,
+                        fadeOutFrames: 0,
+                      ),
+                    ),
+                  ),
+                  const _ToolDivider(),
+                  _tool(
+                    'Delete clip',
+                    Icons.delete_outline_rounded,
+                    labelled,
+                    () {
+                      _controller.edit(
+                        (p) => ProjectEdits.removeClip(p, trackId, clipId),
+                      );
+                      setState(() => _selectedClipId = null);
+                    },
+                    colour: Palette.record,
+                  ),
+                ];
 
-              return Row(
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(right: Space.md, left: Space.xs),
-                    child: Text('CLIP', style: EncoreType.panelLabel),
-                  ),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(children: tools),
+                return Row(
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(right: Space.md, left: Space.xs),
+                      child: Text('CLIP', style: EncoreType.panelLabel),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Deselect',
-                    onPressed: () => setState(() => _selectedClipId = null),
-                    icon: const Icon(Icons.close_rounded, size: 17),
-                  ),
-                ],
-              );
-            },
-          );
-        },
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(children: tools),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Deselect',
+                      onPressed: () => setState(() => _selectedClipId = null),
+                      icon: const Icon(Icons.close_rounded, size: 17),
+                    ),
+                  ],
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }
@@ -390,21 +466,19 @@ class _StudioScreenState extends State<StudioScreen> {
 
     return Padding(
       padding: const EdgeInsets.only(right: 2),
-      child: Tooltip(
-        message: label,
-        child: labelled
-            ? TextButton.icon(
-                onPressed: onPressed,
-                style: style,
-                icon: Icon(icon, size: 15),
-                label: Text(label),
-              )
-            : TextButton(
-                onPressed: onPressed,
-                style: style,
-                child: Icon(icon, size: 17),
-              ),
-      ),
+      child: labelled
+          ? TextButton.icon(
+              onPressed: onPressed,
+              style: style,
+              icon: Icon(icon, size: 15),
+              label: Text(label),
+            )
+          : IconButton(
+              tooltip: label,
+              onPressed: onPressed,
+              style: style,
+              icon: Icon(icon, size: 17, color: tint),
+            ),
     );
   }
 
@@ -415,7 +489,8 @@ class _StudioScreenState extends State<StudioScreen> {
       final take = await _controller.stopRecording();
       if (!mounted) return;
       if (take == null) {
-        _snack('Nothing was recorded.');
+        // A take that could not be written says so itself.
+        if (_controller.error == null) _snack('Nothing was recorded.');
       } else {
         _snack('Saved ${take.name}.');
       }
@@ -438,6 +513,7 @@ class _StudioScreenState extends State<StudioScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Palette.panel,
       builder: (_) => ExportSheet(project: project),
     );
@@ -580,6 +656,7 @@ class _StudioScreenState extends State<StudioScreen> {
     return showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Rename track'),
         content: TextField(
           controller: controller,

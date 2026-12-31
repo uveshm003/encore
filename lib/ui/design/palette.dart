@@ -52,8 +52,13 @@ abstract final class Palette {
   // backlit pixel.
 
   static const Color textPrimary = Color(0xFFE9E8E5);
-  static const Color textSecondary = Color(0xFF9B9B98);
-  static const Color textTertiary = Color(0xFF6D6D6B);
+  static const Color textSecondary = Color(0xFFA9A9A6);
+
+  /// The quietest that is still read: 4.5:1 or better on every surface up to a
+  /// panel, checked by test/ui.
+  static const Color textTertiary = Color(0xFF8A8A88);
+
+  /// For controls that are off. Too faint for words anyone needs.
   static const Color textDisabled = Color(0xFF474746);
 
   // -------------------------------------------------------------- hairlines
@@ -89,9 +94,18 @@ abstract final class Palette {
   /// offline badge and the privacy notes. Never decorative.
   static const Color aqua = Color(0xFF4E9186);
 
+  /// [aqua] as small text, where the base tone falls short of 4.5:1.
+  static const Color aquaBright = Color(0xFF62A79C);
+
   // ---------------------------------------------------------------- signals
 
   static const Color record = Color(0xFFE23B3B);
+
+  /// [record] behind white text.
+  static const Color recordDeep = Color(0xFFCB2F2F);
+
+  /// [record] as words rather than as a light.
+  static const Color recordBright = Color(0xFFEA5A5A);
   static const Color play = Color(0xFF3FB56B);
   static const Color warn = Color(0xFFD9A038);
   static const Color info = Color(0xFF5B87A8);

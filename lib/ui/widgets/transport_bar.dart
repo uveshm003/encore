@@ -98,14 +98,29 @@ class TransportBar extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          Flexible(child: _timecode(context, transport)),
+                          Flexible(
+                            flex: 4,
+                            child: _timecode(context, transport),
+                          ),
                           const Spacer(),
                           _toggles(context),
                           ...secondary,
                         ],
                       ),
                       const SizedBox(height: Space.sm),
-                      _transportButtons(context, transport),
+                      // Undo is here on a phone, which has no keyboard to do it
+                      // from: a clip is one tap from deleted.
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _transportButtons(context, transport),
+                            const SizedBox(width: Space.md),
+                            _historyButtons(context),
+                          ],
+                        ),
+                      ),
                     ],
                   );
                 }
@@ -114,7 +129,9 @@ class TransportBar extends StatelessWidget {
                   children: [
                     _transportButtons(context, transport),
                     const SizedBox(width: Space.md),
-                    Flexible(child: _timecode(context, transport)),
+                    // Most of what is left over. Shared evenly with the gap after
+                    // it, the read-out lost its last digits.
+                    Flexible(flex: 4, child: _timecode(context, transport)),
                     const SizedBox(width: Space.sm),
                     _toggles(context),
                     const Spacer(),
@@ -221,13 +238,18 @@ class TransportBar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            formatTimecode(position),
-            maxLines: 1,
-            overflow: TextOverflow.clip,
-            style: EncoreType.timecode.copyWith(
-              fontSize: 19,
-              color: recording ? Palette.record : Palette.textPrimary,
+          // Smaller if it must be, never cut: a time with its end missing is a
+          // wrong time.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              formatTimecode(position),
+              maxLines: 1,
+              style: EncoreType.timecode.copyWith(
+                fontSize: 19,
+                color: recording ? Palette.record : Palette.textPrimary,
+              ),
             ),
           ),
           const SizedBox(height: 2),
@@ -290,7 +312,10 @@ class TransportBar extends StatelessWidget {
         children: [
           Text(
             label,
-            style: EncoreType.panelLabel.copyWith(fontSize: 9, letterSpacing: 1),
+            style: EncoreType.panelLabel.copyWith(
+              fontSize: 9,
+              letterSpacing: 1,
+            ),
           ),
           const SizedBox(height: 4),
           SizedBox(

@@ -68,6 +68,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (engine is! PlaybackEngine) return;
     final input = RecordAudioInput();
     final devices = await input.listDevices();
+    // Each of these holds a recorder on the native side.
+    await input.dispose();
     if (mounted) setState(() => _devices = devices);
   }
 
@@ -90,9 +92,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     } on Object catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Calibration failed: $error')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Calibration failed: $error')));
       }
     } finally {
       if (mounted) setState(() => _calibrating = false);
@@ -100,25 +102,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _clearCache() async {
+    final used = await _services.projects.countUsing(_services.paths.stemCache);
+    if (!mounted) return;
+    // Projects play these files rather than copies of them, so clearing them is
+    // not only the saving of a wait next time.
+    final confirmed =
+        used == 0 ||
+        (await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                scrollable: true,
+                title: const Text('Clear separated stems?'),
+                content: Text(
+                  '${used == 1 ? '1 project plays' : '$used projects play'} '
+                  'these files, and will be silent on those tracks until the '
+                  'same song is separated again. Your own recordings are kept.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    child: const Text('Clear anyway'),
+                  ),
+                ],
+              ),
+            ) ??
+            false);
+    if (!confirmed) return;
     await _services.stemCache.clear();
-    await _refresh();
+    if (mounted) await _refresh();
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Separated stems cleared.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Separated stems cleared.')));
     }
   }
 
   Future<void> _installModel(SeparationModel model) async {
-    final files = await FilePicker.pickFiles(
-      dialogTitle: 'Choose the ${model.name} model file',
-      type: FileType.custom,
-      allowedExtensions: const ['onnx'],
-    );
-    final path = files.isEmpty ? null : files.first.path;
-    if (path == null) return;
-    await _services.modelStore.installFromFile(model, path);
-    await _refresh();
+    try {
+      final files = await FilePicker.pickFiles(
+        dialogTitle: 'Choose the ${model.name} model file',
+        type: FileType.custom,
+        allowedExtensions: const ['onnx'],
+      );
+      final path = files.isEmpty ? null : files.first.path;
+      if (path == null || !mounted) return;
+      await _services.modelStore.installFromFile(model, path);
+    } on Object {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${model.name} could not be installed.')),
+      );
+      return;
+    }
+    if (mounted) await _refresh();
   }
 
   @override
@@ -185,20 +225,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       children: [
                         ListTile(
                           title: const Text('Default quality'),
-                          subtitle: Text(settings.separationModel.summary),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                settings.separationModel.name,
-                                style: EncoreType.numeric,
-                              ),
-                              const SizedBox(width: Space.xs),
-                              const Icon(
-                                Icons.chevron_right_rounded,
-                                size: 18,
-                              ),
-                            ],
+                          // Both under the title. Beside it, the name left the
+                          // rest of the row a few letters wide on a phone.
+                          subtitle: Text(
+                            '${settings.separationModel.name}. '
+                            '${settings.separationModel.summary}',
+                          ),
+                          trailing: const Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
                           ),
                           onTap: _chooseDefaultModel,
                         ),
@@ -250,10 +285,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             : _devices
                   .firstWhere(
                     (device) => device.id == selected,
-                    orElse: () => const AudioInputDevice(
-                      id: '',
-                      label: 'System default',
-                    ),
+                    orElse: () =>
+                        const AudioInputDevice(id: '', label: 'System default'),
                   )
                   .label,
       ),
@@ -286,9 +319,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             children: [
               Text('Timing', style: theme.textTheme.titleSmall),
               const SizedBox(width: Space.sm),
-              MetaChip(
-                label: latency.isCalibrated ? 'Measured' : 'Estimated',
-                colour: latency.isCalibrated ? Palette.play : Palette.warn,
+              Flexible(
+                child: MetaChip(
+                  label: latency.isCalibrated ? 'Measured' : 'Estimated',
+                  colour: latency.isCalibrated ? Palette.play : Palette.warn,
+                ),
               ),
             ],
           ),
@@ -300,26 +335,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: Space.lg),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: Space.md,
+            runSpacing: Space.md,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _milliseconds(latency.compensationFrames, sampleRate),
-                      style: EncoreType.timecode.copyWith(fontSize: 26),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _milliseconds(latency.compensationFrames, sampleRate),
+                    style: EncoreType.timecode.copyWith(fontSize: 26),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'round-trip compensation',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: Palette.textTertiary,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'round-trip compensation',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: Palette.textTertiary,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
               FilledButton.tonalIcon(
                 onPressed: _calibrating ? null : _calibrate,
@@ -363,8 +399,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: Space.lg),
           Row(
             children: [
-              Text('Fine adjustment', style: theme.textTheme.bodySmall),
-              const Spacer(),
+              Expanded(
+                child: Text(
+                  'Fine adjustment',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
               Text(
                 _milliseconds(latency.manualOffsetFrames, sampleRate),
                 style: EncoreType.numeric,
@@ -410,7 +450,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ? TextButton(
               onPressed: () async {
                 await _services.modelStore.remove(model);
-                await _refresh();
+                if (mounted) await _refresh();
               },
               child: const Text('Remove'),
             )
@@ -456,8 +496,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           Row(
             children: [
-              Text('Used by Encore', style: theme.textTheme.titleSmall),
-              const Spacer(),
+              Expanded(
+                child: Text(
+                  'Used by Encore',
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
               Text(formatBytes(total), style: EncoreType.numeric),
             ],
           ),
@@ -576,7 +620,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
-          width: 62,
+          width: MediaQuery.textScalerOf(context).scale(62),
           child: Text(
             label,
             style: theme.textTheme.bodySmall?.copyWith(
@@ -589,8 +633,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             spacing: Space.xs,
             runSpacing: Space.xs,
             children: [
-              for (final format in formats.toList()
-                ..sort((a, b) => a.displayName.compareTo(b.displayName)))
+              for (final format
+                  in formats.toList()
+                    ..sort((a, b) => a.displayName.compareTo(b.displayName)))
                 MetaChip(label: format.displayName),
             ],
           ),
@@ -604,12 +649,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: Space.md,
+            runSpacing: Space.sm,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               const EncoreWordmark(markSize: 30),
-              const SizedBox(width: Space.md),
               Text(AppInfo.versionLabel, style: EncoreType.numeric),
-              const Spacer(),
               const OfflineBadge(),
             ],
           ),
@@ -655,12 +701,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _aboutRow(
-    ThemeData theme,
-    IconData icon,
-    String title,
-    String body,
-  ) {
+  Widget _aboutRow(ThemeData theme, IconData icon, String title, String body) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

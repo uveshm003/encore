@@ -137,25 +137,32 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       ],
                     ),
                     const SizedBox(height: Space.xxl),
-                    Row(
-                      children: [
-                        TextButton(
-                          onPressed: () => Navigator.of(context).maybePop(),
-                          child: Text(_isLast ? 'Close' : 'Skip'),
-                        ),
-                        const Spacer(),
-                        FilledButton.icon(
-                          onPressed: _next,
-                          iconAlignment: IconAlignment.end,
-                          icon: Icon(
-                            _isLast
-                                ? Icons.check_rounded
-                                : Icons.arrow_forward_rounded,
-                            size: 18,
+                    // Full width, so the two stay at either end until large text
+                    // leaves no room for that.
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        runSpacing: Space.sm,
+                        children: [
+                          TextButton(
+                            onPressed: () => Navigator.of(context).maybePop(),
+                            child: Text(_isLast ? 'Close' : 'Skip'),
                           ),
-                          label: Text(_isLast ? 'Get started' : 'Next'),
-                        ),
-                      ],
+                          FilledButton.icon(
+                            onPressed: _next,
+                            iconAlignment: IconAlignment.end,
+                            icon: Icon(
+                              _isLast
+                                  ? Icons.check_rounded
+                                  : Icons.arrow_forward_rounded,
+                              size: 18,
+                            ),
+                            label: Text(_isLast ? 'Get started' : 'Next'),
+                          ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: Space.xl),
                     Row(
@@ -206,6 +213,24 @@ class _Step extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Centred when it fits, scrolled when it does not: a phone on its side, or a
+    // small one with large text.
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          child: _content(
+            theme,
+            // Less picture where there is little height, so the words under it
+            // are on the screen to begin with.
+            artHeight: (constraints.maxHeight * 0.4).clamp(48.0, 132.0),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _content(ThemeData theme, {required double artHeight}) {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -214,12 +239,12 @@ class _Step extends StatelessWidget {
           borderRadius: Radii.allPanel,
           colour: Palette.well,
           child: SizedBox(
-            height: 132,
+            height: artHeight,
             width: double.infinity,
             child: CustomPaint(painter: _StepArtPainter(mode: art)),
           ),
         ),
-        const SizedBox(height: Space.xxl),
+        SizedBox(height: artHeight < 100 ? Space.md : Space.xxl),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -234,9 +259,7 @@ class _Step extends StatelessWidget {
               child: Icon(icon, size: 16, color: Palette.ember),
             ),
             const SizedBox(width: Space.md),
-            Flexible(
-              child: Text(title, style: theme.textTheme.headlineSmall),
-            ),
+            Flexible(child: Text(title, style: theme.textTheme.headlineSmall)),
           ],
         ),
         const SizedBox(height: Space.md),

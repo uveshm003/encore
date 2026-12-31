@@ -52,6 +52,15 @@ class EncoreTheme {
       shadow: Colors.black,
     );
 
+    // Merged over the platform's own typography, so that a button, a dialog title
+    // and the body text all name the same face. Taken straight from [EncoreType]
+    // the component styles named none, and were drawn in whatever the engine
+    // falls back to.
+    final type = ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+    ).textTheme.merge(EncoreType.textTheme);
+
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
@@ -91,7 +100,7 @@ class EncoreTheme {
         // A faceplate header, not a title bar: low, and the same value as the
         // panels below it so the whole front of the app reads as one surface.
         toolbarHeight: 46,
-        titleTextStyle: EncoreType.textTheme.titleSmall,
+        titleTextStyle: type.titleSmall,
         iconTheme: const IconThemeData(size: 18, color: Palette.textSecondary),
         actionsIconTheme: const IconThemeData(
           size: 18,
@@ -115,8 +124,8 @@ class EncoreTheme {
         backgroundColor: Palette.overlay,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        titleTextStyle: EncoreType.textTheme.titleLarge,
-        contentTextStyle: EncoreType.textTheme.bodyMedium,
+        titleTextStyle: type.titleLarge,
+        contentTextStyle: type.bodyMedium,
         shape: const RoundedRectangleBorder(
           borderRadius: Radii.allPanel,
           side: BorderSide(color: Palette.line),
@@ -140,7 +149,7 @@ class EncoreTheme {
         color: Palette.overlay,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        textStyle: EncoreType.textTheme.bodyMedium,
+        textStyle: type.bodyMedium,
         shape: const RoundedRectangleBorder(
           borderRadius: Radii.allPanel,
           side: BorderSide(color: Palette.line),
@@ -168,7 +177,7 @@ class EncoreTheme {
           disabledForegroundColor: Palette.textDisabled,
           minimumSize: const Size(0, 36),
           padding: const EdgeInsets.symmetric(horizontal: Space.lg),
-          textStyle: EncoreType.textTheme.labelLarge,
+          textStyle: type.labelLarge,
           shape: const RoundedRectangleBorder(borderRadius: Radii.allControl),
           elevation: 0,
         ),
@@ -180,7 +189,7 @@ class EncoreTheme {
           side: const BorderSide(color: Palette.line),
           minimumSize: const Size(0, 36),
           padding: const EdgeInsets.symmetric(horizontal: Space.lg),
-          textStyle: EncoreType.textTheme.labelLarge,
+          textStyle: type.labelLarge,
           shape: const RoundedRectangleBorder(borderRadius: Radii.allControl),
         ),
       ),
@@ -190,7 +199,7 @@ class EncoreTheme {
           foregroundColor: Palette.textSecondary,
           minimumSize: const Size(0, 34),
           padding: const EdgeInsets.symmetric(horizontal: Space.md),
-          textStyle: EncoreType.textTheme.labelLarge,
+          textStyle: type.labelLarge,
           shape: const RoundedRectangleBorder(borderRadius: Radii.allControl),
         ),
       ),
@@ -210,7 +219,7 @@ class EncoreTheme {
         focusElevation: 0,
         hoverElevation: 0,
         highlightElevation: 0,
-        extendedTextStyle: EncoreType.textTheme.labelLarge,
+        extendedTextStyle: type.labelLarge,
         shape: const RoundedRectangleBorder(borderRadius: Radii.allControl),
       ),
 
@@ -227,7 +236,7 @@ class EncoreTheme {
                 : Palette.textSecondary,
           ),
           side: const WidgetStatePropertyAll(BorderSide(color: Palette.line)),
-          textStyle: WidgetStatePropertyAll(EncoreType.textTheme.labelMedium),
+          textStyle: WidgetStatePropertyAll(type.labelMedium),
           shape: const WidgetStatePropertyAll(
             RoundedRectangleBorder(borderRadius: Radii.allControl),
           ),
@@ -242,8 +251,16 @@ class EncoreTheme {
         selectedColor: Palette.ember,
         checkmarkColor: Palette.base,
         disabledColor: Palette.inset,
-        labelStyle: EncoreType.textTheme.labelMedium,
-        secondaryLabelStyle: EncoreType.textTheme.labelMedium,
+        // Dark on the lit chip. One colour for both left the choice that was made
+        // as the one that could not be read.
+        labelStyle: type.labelMedium?.copyWith(
+          color: WidgetStateColor.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? Palette.base
+                : Palette.textSecondary,
+          ),
+        ),
+        secondaryLabelStyle: type.labelMedium?.copyWith(color: Palette.base),
         side: const BorderSide(color: Palette.lineFaint),
         padding: const EdgeInsets.symmetric(
           horizontal: Space.md,
@@ -308,17 +325,15 @@ class EncoreTheme {
           vertical: Space.xs,
         ),
         iconColor: Palette.textTertiary,
-        titleTextStyle: EncoreType.textTheme.titleSmall,
-        subtitleTextStyle: EncoreType.textTheme.bodySmall,
+        titleTextStyle: type.titleSmall,
+        subtitleTextStyle: type.bodySmall,
         shape: const RoundedRectangleBorder(borderRadius: Radii.allControl),
       ),
 
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: Palette.inset,
-        hintStyle: EncoreType.textTheme.bodyMedium?.copyWith(
-          color: Palette.textTertiary,
-        ),
+        hintStyle: type.bodyMedium?.copyWith(color: Palette.textTertiary),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: Space.lg,
           vertical: Space.md,
@@ -340,7 +355,7 @@ class EncoreTheme {
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: Palette.overlay,
-        contentTextStyle: EncoreType.textTheme.bodyMedium,
+        contentTextStyle: type.bodyMedium,
         actionTextColor: Palette.emberBright,
         elevation: 0,
         insetPadding: const EdgeInsets.all(Space.lg),
@@ -358,9 +373,7 @@ class EncoreTheme {
           vertical: Space.xs,
         ),
         margin: const EdgeInsets.all(Space.xs),
-        textStyle: EncoreType.textTheme.labelSmall?.copyWith(
-          color: Palette.textPrimary,
-        ),
+        textStyle: type.labelSmall?.copyWith(color: Palette.textPrimary),
         decoration: BoxDecoration(
           color: Palette.overlay,
           borderRadius: Radii.allControl,
@@ -393,7 +406,7 @@ class EncoreTheme {
 
       bannerTheme: MaterialBannerThemeData(
         backgroundColor: Palette.overlay,
-        contentTextStyle: EncoreType.textTheme.bodyMedium,
+        contentTextStyle: type.bodyMedium,
         elevation: 0,
       ),
     );

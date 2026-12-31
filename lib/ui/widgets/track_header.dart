@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../project/models/project.dart';
 import '../../project/models/track.dart';
 import '../theme.dart';
+import 'timeline_view.dart' show isTouchPlatform;
 
 /// Colour a track is drawn in, chosen by what it holds.
 Color trackColour(TrackKind kind) => switch (kind) {
@@ -51,9 +52,11 @@ class TrackHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final colour = trackColour(track.kind);
     final silenced = !project.isAudible(track);
+    final touch = isTouchPlatform(context);
 
     return GestureDetector(
       onTap: onSelected,
+      excludeFromSemantics: true,
       child: AnimatedContainer(
         duration: Motion.fast,
         height: height,
@@ -105,7 +108,7 @@ class TrackHeader extends StatelessWidget {
                 _menu(context),
               ],
             ),
-            const SizedBox(height: Space.sm),
+            SizedBox(height: touch ? Space.xs : Space.sm),
             Row(
               children: [
                 _ToggleGroup(
@@ -125,7 +128,8 @@ class TrackHeader extends StatelessWidget {
                       onChanged: onSoloToggled,
                     ),
                     _Toggle(
-                      label: '●',
+                      // Drawn, not typed: a font need not have the character.
+                      icon: Icons.fiber_manual_record_rounded,
                       tooltip: 'Arm for recording',
                       active: track.recordArmed,
                       activeColour: Palette.record,
@@ -138,7 +142,9 @@ class TrackHeader extends StatelessWidget {
                   _kindLabel(track.kind),
                   style: EncoreType.panelLabel.copyWith(
                     fontSize: 9,
-                    color: colour.withValues(alpha: 0.8),
+                    // The lane's colour, lifted: as tape it is dark enough to be
+                    // hard to read as a word.
+                    color: Color.lerp(colour, Colors.white, 0.3),
                   ),
                 ),
               ],
@@ -188,7 +194,7 @@ class TrackHeader extends StatelessWidget {
     double max = 1.0,
   }) {
     return SizedBox(
-      height: 21,
+      height: isTouchPlatform(context) ? 27 : 21,
       child: Row(
         children: [
           Tooltip(
@@ -219,7 +225,7 @@ class TrackHeader extends StatelessWidget {
               textAlign: TextAlign.right,
               style: EncoreType.numeric.copyWith(
                 fontSize: 10,
-                color: Palette.textTertiary,
+                color: Palette.textSecondary,
               ),
             ),
           ),
@@ -229,9 +235,10 @@ class TrackHeader extends StatelessWidget {
   }
 
   Widget _menu(BuildContext context) {
+    final side = isTouchPlatform(context) ? 34.0 : 22.0;
     return SizedBox(
-      width: 22,
-      height: 22,
+      width: side,
+      height: side,
       child: PopupMenuButton<TrackMenuAction>(
         tooltip: 'Track options',
         padding: EdgeInsets.zero,
@@ -308,14 +315,16 @@ class _ToggleGroup extends StatelessWidget {
 
 class _Toggle extends StatelessWidget {
   const _Toggle({
-    required this.label,
     required this.tooltip,
     required this.active,
     required this.activeColour,
     required this.onChanged,
+    this.label = '',
+    this.icon,
   });
 
   final String label;
+  final IconData? icon;
   final String tooltip;
   final bool active;
   final Color activeColour;
@@ -333,8 +342,8 @@ class _Toggle extends StatelessWidget {
           onTap: () => onChanged(!active),
           child: AnimatedContainer(
             duration: Motion.instant,
-            width: 24,
-            height: 20,
+            width: isTouchPlatform(context) ? 36 : 24,
+            height: isTouchPlatform(context) ? 34 : 20,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               // Lit key when engaged, dark key when not. The legend goes to
@@ -345,12 +354,18 @@ class _Toggle extends StatelessWidget {
                 right: BorderSide(color: Palette.well, width: 1),
               ),
             ),
-            child: Text(
-              label,
-              style: EncoreType.control.copyWith(
-                color: active ? Palette.base : Palette.textTertiary,
-              ),
-            ),
+            child: icon != null
+                ? Icon(
+                    icon,
+                    size: 11,
+                    color: active ? Palette.base : Palette.textTertiary,
+                  )
+                : Text(
+                    label,
+                    style: EncoreType.control.copyWith(
+                      color: active ? Palette.base : Palette.textTertiary,
+                    ),
+                  ),
           ),
         ),
       ),

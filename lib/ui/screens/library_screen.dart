@@ -34,6 +34,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
   String? _importMessage;
   double _importProgress = 0;
   String _query = '';
+  final _search = TextEditingController();
+
+  /// A project is on its way open. Loading its audio takes a moment, long enough
+  /// for a second tap to put another studio on top of the first.
+  bool _opening = false;
 
   /// Above this many rows the list is worth filtering.
   static const int _searchThreshold = 6;
@@ -53,6 +58,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   void dispose() {
     _incoming?.cancel();
+    _search.dispose();
     super.dispose();
   }
 
@@ -94,14 +100,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
     // requirement: offering a format the picker will then refuse to import
     // wastes the user's time and looks like a bug (IMP-01).
     final extensions = _services.codecs.decodableExtensions;
-    final files = await FilePicker.pickFiles(
-      dialogTitle: 'Choose songs to import',
-      // With no backend at all, filtering to nothing would leave every file
-      // greyed out. Better to let the picker offer everything and report a
-      // clear error on import (IMP-04) than to present an empty dialog.
-      type: extensions.isEmpty ? FileType.audio : FileType.custom,
-      allowedExtensions: extensions.isEmpty ? null : extensions,
-    );
+    final List<PlatformFile> files;
+    try {
+      files = await FilePicker.pickFiles(
+        dialogTitle: 'Choose songs to import',
+        // With no backend at all, filtering to nothing would leave every file
+        // greyed out. Better to let the picker offer everything and report a
+        // clear error on import (IMP-04) than to present an empty dialog.
+        type: extensions.isEmpty ? FileType.audio : FileType.custom,
+        allowedExtensions: extensions.isEmpty ? null : extensions,
+      );
+    } on Object {
+      if (mounted) _showSnack('The file picker could not be opened.');
+      return;
+    }
     final paths = [
       for (final file in files)
         if (file.path != null) file.path!,
@@ -162,6 +174,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(
           result.imported.isEmpty
               ? 'Nothing could be imported'
@@ -213,6 +226,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   // ---------------------------------------------------------------- projects
 
+  /// Runs [work], and says [failure] if it throws. Everything here is reading and
+  /// writing files, and any of it can fail on a phone that is full.
+  Future<T?> _try<T>(String failure, Future<T> Function() work) async {
+    try {
+      return await work();
+    } on Object {
+      if (mounted) _showSnack(failure);
+      return null;
+    }
+  }
+
+  static const _noProject =
+      'The project could not be made. Check there is space available.';
+
   Future<void> _separate(MediaItem item) async {
     final stems = await Navigator.of(context).push<SeparationOutcome>(
       MaterialPageRoute(builder: (_) => SeparationScreen(item: item)),
@@ -223,11 +250,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
       repository: _services.projects,
       assets: _services.assets,
     );
-    final project = await factory.fromStems(
-      source: item,
-      stems: stems.stems,
-      config: _services.config,
+    final project = await _try(
+      _noProject,
+      () => factory.fromStems(
+        source: item,
+        stems: stems.stems,
+        config: _services.config,
+      ),
     );
+    if (project == null || !mounted) return;
     await _refreshProjects();
     if (mounted) await _openProject(project.id);
   }
@@ -237,34 +268,54 @@ class _LibraryScreenState extends State<LibraryScreen> {
       repository: _services.projects,
       assets: _services.assets,
     );
-    final project = await factory.fromMedia(
-      source: item,
-      audioPath: _services.library.audioPathFor(item),
-      config: _services.config,
+    final project = await _try(
+      _noProject,
+      () => factory.fromMedia(
+        source: item,
+        audioPath: _services.library.audioPathFor(item),
+        config: _services.config,
+      ),
     );
+    if (project == null || !mounted) return;
     await _refreshProjects();
     if (mounted) await _openProject(project.id);
   }
 
   Future<void> _openProject(String id) async {
-    await _services.controller.open(id);
-    if (!mounted) return;
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const StudioScreen()));
-    await _services.controller.close();
-    await _refreshProjects();
+    if (_opening) return;
+    _opening = true;
+    final controller = _services.controller;
+    try {
+      // The studio goes up at once and shows the loading itself. Waiting here
+      // first left a tap on a long project looking like it had done nothing.
+      final loading = controller.open(id);
+      await Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => const StudioScreen()));
+      await loading;
+      await controller.close();
+      if (mounted) await _refreshProjects();
+    } finally {
+      _opening = false;
+    }
   }
 
   Future<void> _renameProject(ProjectSummary summary) async {
     final name = await _promptForName('Rename project', summary.name);
     if (name == null) return;
-    await _services.projects.rename(summary.id, name);
+    await _try(
+      'The project could not be renamed.',
+      () => _services.projects.rename(summary.id, name),
+    );
     await _refreshProjects();
   }
 
   Future<void> _duplicateProject(ProjectSummary summary) async {
-    await _services.projects.duplicate(summary.id);
+    final copy = await _try(
+      'The project could not be duplicated. Check there is space available.',
+      () => _services.projects.duplicate(summary.id),
+    );
+    if (copy == null || !mounted) return;
     await _refreshProjects();
     if (mounted) _showSnack('Duplicated ${summary.name}');
   }
@@ -278,20 +329,32 @@ class _LibraryScreenState extends State<LibraryScreen> {
       confirmLabel: 'Delete',
     );
     if (!confirmed) return;
-    await _services.projects.delete(summary.id);
+    await _try(
+      'The project could not be deleted.',
+      () => _services.projects.delete(summary.id),
+    );
     await _refreshProjects();
   }
 
   Future<void> _deleteSong(MediaItem item) async {
+    final used = await _services.projects.countUsing(
+      _services.paths.libraryItem(item.id),
+    );
+    if (!mounted) return;
     final confirmed = await _confirm(
       title: 'Remove “${item.title}”?',
       message:
           'Encore’s copy is deleted. Your original file is left exactly where '
-          'it is.',
+          'it is.'
+          '${used == 0 ? '' : '\n\n${used == 1 ? '1 project plays' : '$used projects play'} '
+                    'this copy, and will be silent on that track.'}',
       confirmLabel: 'Remove',
     );
     if (!confirmed) return;
-    await _services.library.delete(item.id);
+    await _try(
+      'The song could not be removed.',
+      () => _services.library.delete(item.id),
+    );
   }
 
   // -------------------------------------------------------------------- view
@@ -312,7 +375,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final isEmpty = allSongs.isEmpty && _projects.isEmpty;
     final songs = [...allSongs]
       ..sort((a, b) => b.importedAt.compareTo(a.importedAt));
-    final searchable = songs.length + _projects.length > _searchThreshold;
+    // Stays while it is in use, or deleting a few results would take the field
+    // away and leave the list filtered with no way to unfilter it.
+    final searchable =
+        _query.isNotEmpty || songs.length + _projects.length > _searchThreshold;
     final query = _query.trim().toLowerCase();
     final filteredSongs = query.isEmpty
         ? songs
@@ -338,10 +404,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
               // answer to "will it take my file?" is available before the
               // dialog rather than after a failed import (IMP-01).
               message: _formats.fullSentence,
-              child: FloatingActionButton.extended(
-                onPressed: _importing ? null : _import,
-                icon: const Icon(Icons.add_rounded, size: 20),
-                label: const Text('Import songs'),
+              // Capped: it covers the list, and doubled it is wider than a small
+              // phone.
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.4,
+                child: FloatingActionButton.extended(
+                  onPressed: _importing ? null : _import,
+                  icon: const Icon(Icons.add_rounded, size: 20),
+                  label: const Text('Import songs'),
+                ),
               ),
             ),
       body: AppGround(
@@ -383,10 +454,31 @@ class _LibraryScreenState extends State<LibraryScreen> {
         children: [
           Row(
             children: [
-              const EncoreWordmark(markSize: 26),
-              const SizedBox(width: Space.md),
-              const OfflineBadge(),
-              const Spacer(),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    // The badge gives way first, then the name gets smaller. The
+                    // two buttons are the part that has to stay whole.
+                    final scale = MediaQuery.textScalerOf(context).scale(1);
+                    return Row(
+                      children: [
+                        const Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: EncoreWordmark(markSize: 26),
+                          ),
+                        ),
+                        if (constraints.maxWidth > 60 + 150 * scale) ...[
+                          const SizedBox(width: Space.md),
+                          const OfflineBadge(),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(width: Space.sm),
               _headerAction(
                 icon: Icons.help_outline_rounded,
                 tooltip: 'How it works',
@@ -413,6 +505,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             SizedBox(
               height: 40,
               child: TextField(
+                controller: _search,
                 onChanged: (value) => setState(() => _query = value),
                 textInputAction: TextInputAction.search,
                 style: Theme.of(context).textTheme.bodyMedium,
@@ -428,7 +521,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       : IconButton(
                           tooltip: 'Clear',
                           iconSize: 16,
-                          onPressed: () => setState(() => _query = ''),
+                          onPressed: () {
+                            _search.clear();
+                            setState(() => _query = '');
+                          },
                           icon: const Icon(Icons.close_rounded),
                         ),
                   contentPadding: EdgeInsets.zero,
@@ -446,19 +542,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
     required String tooltip,
     required VoidCallback onPressed,
   }) {
-    return Tooltip(
-      message: tooltip,
-      child: IconButton(
-        onPressed: onPressed,
-        icon: Icon(icon, size: 19),
-        style: IconButton.styleFrom(
-          backgroundColor: Palette.panel,
-          foregroundColor: Palette.textSecondary,
-          minimumSize: const Size(38, 38),
-          shape: const RoundedRectangleBorder(
-            borderRadius: Radii.allControl,
-            side: BorderSide(color: Palette.lineFaint),
-          ),
+    // The button's own tooltip, not one around it: that names something beside the
+    // button to a screen reader, and leaves the button itself without a name.
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: Icon(icon, size: 19),
+      style: IconButton.styleFrom(
+        backgroundColor: Palette.panel,
+        foregroundColor: Palette.textSecondary,
+        minimumSize: const Size(38, 38),
+        shape: const RoundedRectangleBorder(
+          borderRadius: Radii.allControl,
+          side: BorderSide(color: Palette.lineFaint),
         ),
       ),
     );
@@ -580,6 +676,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(title),
         content: TextField(
           controller: controller,
@@ -608,6 +705,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(title),
         content: Text(message),
         actions: [
@@ -617,7 +715,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: Palette.record,
+              backgroundColor: Palette.recordDeep,
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.of(context).pop(true),
@@ -759,73 +857,86 @@ class _ResumeCard extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.all(Space.lg),
-            child: Row(
-              children: [
-                ArtworkTile(
-                  seed: summary.sourceTitle ?? summary.name,
-                  size: 60,
-                  icon: Icons.graphic_eq_rounded,
-                ),
-                const SizedBox(width: Space.lg),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        summary.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: Space.xs),
-                      Text(
-                        'Edited ${relativeTime(summary.modifiedAt)}',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: Space.md),
-                      Wrap(
-                        spacing: Space.sm,
-                        runSpacing: Space.xs,
-                        children: [
-                          MetaChip(
-                            label:
-                                '${summary.trackCount} '
-                                '${summary.trackCount == 1 ? 'track' : 'tracks'}',
-                            icon: Icons.layers_rounded,
-                          ),
-                          MetaChip(
-                            label: formatDuration(summary.duration),
-                            icon: Icons.schedule_rounded,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: Space.md),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.end,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // As on a song row: beside the title on a phone, the button left
+                // room for about three letters of the project's name.
+                final inline =
+                    constraints.maxWidth >= _SongRow._inlineActionWidth;
+                final action = FilledButton.icon(
+                  onPressed: onOpen,
+                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                  label: const Text('Continue'),
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _ProjectMenu(
-                      onRename: onRename,
-                      onDuplicate: onDuplicate,
-                      onDelete: onDelete,
+                    Row(
+                      children: [
+                        ArtworkTile(
+                          seed: summary.sourceTitle ?? summary.name,
+                          size: 60,
+                          icon: Icons.graphic_eq_rounded,
+                        ),
+                        const SizedBox(width: Space.lg),
+                        Expanded(child: _details(theme)),
+                        const SizedBox(width: Space.sm),
+                        if (inline) ...[
+                          action,
+                          const SizedBox(width: Space.sm),
+                        ],
+                        _ProjectMenu(
+                          onRename: onRename,
+                          onDuplicate: onDuplicate,
+                          onDelete: onDelete,
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: Space.sm),
-                    FilledButton.icon(
-                      onPressed: onOpen,
-                      icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                      label: const Text('Continue'),
-                    ),
+                    if (!inline) ...[const SizedBox(height: Space.lg), action],
                   ],
-                ),
-              ],
+                );
+              },
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _details(ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          summary.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleLarge,
+        ),
+        const SizedBox(height: Space.xs),
+        Text(
+          'Edited ${relativeTime(summary.modifiedAt)}',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: Space.md),
+        Wrap(
+          spacing: Space.sm,
+          runSpacing: Space.xs,
+          children: [
+            MetaChip(
+              label:
+                  '${summary.trackCount} '
+                  '${summary.trackCount == 1 ? 'track' : 'tracks'}',
+              icon: Icons.layers_rounded,
+            ),
+            MetaChip(
+              label: formatDuration(summary.duration),
+              icon: Icons.schedule_rounded,
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -965,7 +1076,9 @@ class _SongRow extends StatelessWidget {
               minimumSize: const Size(0, 38),
               padding: const EdgeInsets.symmetric(horizontal: Space.lg),
               textStyle: theme.textTheme.labelMedium,
-              shape: const RoundedRectangleBorder(borderRadius: Radii.allControl),
+              shape: const RoundedRectangleBorder(
+                borderRadius: Radii.allControl,
+              ),
             ),
             child: const Text('Remove vocals'),
           );

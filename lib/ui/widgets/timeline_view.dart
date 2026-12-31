@@ -31,7 +31,7 @@ class TimelineView extends StatefulWidget {
     required this.onClipSelected,
     required this.onTrackMenu,
     this.onAddTrack,
-    this.trackHeight = 116,
+    this.trackHeight,
     this.headerWidth = 212,
     super.key,
   });
@@ -50,14 +50,31 @@ class TimelineView extends StatefulWidget {
   /// Shown as a ghost row under the last track. Omitted when there is nowhere
   /// for a new track to come from.
   final VoidCallback? onAddTrack;
-  final double trackHeight;
+
+  /// Defaults to a lane that suits the pointer: see [laneHeightFor].
+  final double? trackHeight;
   final double headerWidth;
 
   @override
   State<TimelineView> createState() => _TimelineViewState();
 }
 
+/// Whether this is used with a thumb rather than a mouse.
+bool isTouchPlatform(BuildContext context) =>
+    switch (Theme.of(context).platform) {
+      TargetPlatform.android ||
+      TargetPlatform.iOS ||
+      TargetPlatform.fuchsia => true,
+      _ => false,
+    };
+
+/// A desk is dense for a mouse. A thumb needs the keys and faders further apart.
+double laneHeightFor(BuildContext context) =>
+    isTouchPlatform(context) ? 144 : 116;
+
 class _TimelineViewState extends State<TimelineView> {
+  double get _trackHeight => widget.trackHeight ?? laneHeightFor(context);
+
   final _horizontal = ScrollController();
 
   static const double _rulerHeight = 32;
@@ -125,7 +142,7 @@ class _TimelineViewState extends State<TimelineView> {
                         TrackHeader(
                           project: project,
                           track: track,
-                          height: widget.trackHeight,
+                          height: _trackHeight,
                           isSelected: track.id == widget.selectedTrackId,
                           onSelected: () => widget.onTrackSelected(track.id),
                           onGainChanged: (value) => widget.controller.edit(
@@ -253,6 +270,9 @@ class _TimelineViewState extends State<TimelineView> {
       cursor: SystemMouseCursors.precise,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        // Where along it the tap lands is the whole point, and a screen reader
+        // can only tap the middle.
+        excludeFromSemantics: true,
         onTapDown: (details) =>
             widget.controller.seek(_frameAt(details.localPosition.dx)),
         onHorizontalDragUpdate: (details) =>
@@ -284,6 +304,7 @@ class _TimelineViewState extends State<TimelineView> {
       cursor: SystemMouseCursors.resizeLeftRight,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
         onHorizontalDragStart: (details) {
           _loopAnchorFrame = _frameAt(details.localPosition.dx);
         },
@@ -315,7 +336,7 @@ class _TimelineViewState extends State<TimelineView> {
                       height: 1,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 0.4,
-                      color: Palette.textDisabled,
+                      color: Palette.textTertiary,
                     ),
                   ),
                 ),
@@ -352,18 +373,21 @@ class _TimelineViewState extends State<TimelineView> {
               padding: const EdgeInsets.symmetric(horizontal: 5),
               alignment: Alignment.center,
               color: Palette.ember.withValues(alpha: active ? 0.9 : 0.35),
-              child: Text(
-                'LOOP',
-                style: TextStyle(
-                  fontSize: 8.5,
-                  height: 1,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.8,
-                  color: active
-                      ? const Color(0xFF1A0C05)
-                      : Palette.textSecondary,
-                ),
-              ),
+              // A short loop, or a long one zoomed out, is a mark without a word.
+              child: right - left < 48
+                  ? null
+                  : Text(
+                      'LOOP',
+                      style: TextStyle(
+                        fontSize: 8.5,
+                        height: 1,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                        color: active
+                            ? const Color(0xFF1A0C05)
+                            : Palette.textSecondary,
+                      ),
+                    ),
             ),
           ),
         ),
@@ -377,12 +401,13 @@ class _TimelineViewState extends State<TimelineView> {
     final selected = track.id == widget.selectedTrackId;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
       onTapDown: (details) {
         widget.onTrackSelected(track.id);
         widget.controller.seek(_frameAt(details.localPosition.dx));
       },
       child: Container(
-        height: widget.trackHeight,
+        height: _trackHeight,
         decoration: BoxDecoration(
           color: selected ? const Color(0xFF12151A) : Palette.well,
           border: const Border(bottom: BorderSide(color: Palette.lineFaint)),
@@ -403,17 +428,20 @@ class _TimelineViewState extends State<TimelineView> {
             ),
             for (final clip in track.clips) _clip(context, track, clip),
             if (track.clips.isEmpty)
-              Center(
-                child: Text(
-                  track.recordArmed
-                      ? 'Armed — press record to capture a take'
-                      : 'Empty track',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: track.recordArmed
-                        ? Palette.record.withValues(alpha: 0.75)
-                        : Palette.textDisabled,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.md),
+                child: Center(
+                  child: Text(
+                    track.recordArmed
+                        ? 'Armed — press record to capture a take'
+                        : 'Empty track',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: track.recordArmed
+                          ? Palette.recordBright
+                          : Palette.textTertiary,
+                    ),
                   ),
                 ),
               ),
@@ -437,7 +465,7 @@ class _TimelineViewState extends State<TimelineView> {
       left: left,
       top: 5,
       width: width,
-      height: widget.trackHeight - 14,
+      height: _trackHeight - 14,
       child: Semantics(
         // A clip is a coloured rectangle with a waveform in it and nothing
         // else — so where it sits in the song has to be said out loud, or the
