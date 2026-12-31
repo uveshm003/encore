@@ -236,6 +236,15 @@ Future<void> settle(WidgetTester tester, {int rounds = 3}) async {
   }
 }
 
+/// Takes the app off the screen and lets what it left running finish: an auto-save
+/// waiting its turn, a query closing. A timer still pending fails a test, and
+/// whether one is depends on how fast the computer is.
+Future<void> takeDown(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(const Duration(seconds: 3));
+  await settle(tester);
+}
+
 bool _fontsLoaded = false;
 
 /// Loads the real fonts. The test font draws every glyph as a full square, so
@@ -616,8 +625,7 @@ Future<void> _sweepScene(
         await _shoot(tester, scene.name, look);
       }, report);
     }
-    await tester.pumpWidget(const SizedBox());
-    await settle(tester);
+    await takeDown(tester);
   } finally {
     Look.reset(tester);
   }
@@ -827,14 +835,12 @@ Future<void> monkey(
       if (faults.isEmpty) {
         final before = trail.length;
         trail.add('closed the app');
-        await tester.pumpWidget(const SizedBox());
-        await settle(tester, rounds: 6);
+        await takeDown(tester);
         assert(before < trail.length);
       }
     }, report);
   } finally {
-    await tester.pumpWidget(const SizedBox());
-    await settle(tester);
+    await takeDown(tester);
     Look.reset(tester);
   }
   faults.expectNone();

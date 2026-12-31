@@ -32,10 +32,7 @@ void main() {
     await settle(tester, rounds: 8);
   }
 
-  Future<void> close(WidgetTester tester) async {
-    await tester.pumpWidget(const SizedBox());
-    await settle(tester);
-  }
+  Future<void> close(WidgetTester tester) => takeDown(tester);
 
   /// Waits on real work, up to a couple of seconds.
   Future<void> until(WidgetTester tester, bool Function() done) async {
